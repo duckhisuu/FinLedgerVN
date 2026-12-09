@@ -5,7 +5,12 @@ import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -25,7 +30,7 @@ public class VietcombankParserPlugin implements FinancialMessageParserPlugin {
     );
 
     private static final Pattern DEBIT_ACCOUNT_PATTERN = Pattern.compile(
-            "(?:TAI\\s*KHOAN\\s*(?:TRICH\\s*NO|NGUON|CHUYEN)|TK\\s*(?:TRICH\\s*NO|NGUON)|DEBIT\\s*ACCOUNT|SOURCE\\s*ACCOUNT)"
+            "(?:TAI\\s*KHOAN\\s*(?:NGUOI\\s*CHUYEN|TRICH\\s*NO|NGUON|CHUYEN)|TK\\s*(?:NGUOI\\s*CHUYEN|TRICH\\s*NO|NGUON)|DEBIT\\s*ACCOUNT|SOURCE\\s*ACCOUNT)"
                     + "(?:[\\s/()\\-]{0,6}(?:DEBIT\\s*ACCOUNT|SOURCE\\s*ACCOUNT)\\s*\\)?)?"
                     + "\\s*[:.]?\\s*(?:VCB\\s*)?(\\d{6,18})",
             Pattern.CASE_INSENSITIVE
@@ -85,6 +90,32 @@ public class VietcombankParserPlugin implements FinancialMessageParserPlugin {
                     + "(?:[\\s/()\\-]{0,6}(?:Details\\s*of\\s*Payment|Details|Remarks|Content|Description)\\s*\\)?)?"
                     + "(?:\\s*[:\\-]\\s*|\\s+)([^\\r\\n]+)",
             Pattern.CASE_INSENSITIVE
+    );
+
+    private static final Pattern BOILERPLATE_CUTOFF_PATTERN = Pattern.compile(
+            "(?:Cam\\s*on\\s*Quy\\s*khach|Thank\\s*you\\s*for\\s*banking|Luu\\s*y\\s*:|This\\s*confirmation\\s*is\\s*not|De\\s*dam\\s*bao\\s*an\\s*toan|To\\s*ensure\\s*safety|Day\\s*la\\s*email\\s*tu\\s*dong|This\\s*is\\s*an\\s*automated\\s*email)",
+            Pattern.CASE_INSENSITIVE
+    );
+
+    private static final Pattern VND_TOKEN_PATTERN = Pattern.compile(
+            "(\\d{1,3}(?:[.,]\\d{3})+|\\d+)\\s*(?:VND|DONG|D)\\b",
+            Pattern.CASE_INSENSITIVE
+    );
+
+    private record ReceiptFieldSpec(String key, Pattern pattern) {}
+
+    private static final List<ReceiptFieldSpec> RECEIPT_FIELD_SPECS = List.of(
+            new ReceiptFieldSpec("transDateTime", Pattern.compile("(?:Ngay\\s*,?\\s*gio\\s*giao\\s*dich(?:[\\s/()\\-]{0,6}Trans\\.?\\s*Date,?\\s*Time\\s*\\)?)?|Trans\\.?\\s*Date,?\\s*Time)", Pattern.CASE_INSENSITIVE)),
+            new ReceiptFieldSpec("orderNumber", Pattern.compile("(?:So\\s*lenh\\s*giao\\s*dich(?:[\\s/()\\-]{0,6}Order\\s*Number\\s*\\)?)?|Order\\s*Number)", Pattern.CASE_INSENSITIVE)),
+            new ReceiptFieldSpec("debitAccount", Pattern.compile("(?:Tai\\s*khoan\\s*(?:nguoi\\s*chuyen|nguon|trich\\s*no|chuyen)(?:[\\s/()\\-]{0,6}(?:Debit|Source)\\s*Account\\s*\\)?)?|Debit\\s*Account|Source\\s*Account)", Pattern.CASE_INSENSITIVE)),
+            new ReceiptFieldSpec("remitterName", Pattern.compile("(?:Ten\\s*nguoi\\s*chuyen(?:\\s*tien)?(?:[\\s/()\\-]{0,6}Remitter'?s?\\s*Name\\s*\\)?)?|Remitter'?s?\\s*Name)", Pattern.CASE_INSENSITIVE)),
+            new ReceiptFieldSpec("creditAccount", Pattern.compile("(?:Tai\\s*khoan\\s*(?:nguoi\\s*huong|nhan|ghi\\s*co)(?:[\\s/()\\-]{0,6}Credit\\s*Account\\s*\\)?)?|Credit\\s*Account)", Pattern.CASE_INSENSITIVE)),
+            new ReceiptFieldSpec("beneficiaryName", Pattern.compile("(?:Ten\\s*nguoi\\s*huong(?:[\\s/()\\-]{0,6}Beneficiary\\s*Name\\s*\\)?)?|Nguoi\\s*nhan(?:[\\s/()\\-]{0,6}Beneficiary(?:\\s*Name)?\\s*\\)?)?|Beneficiary\\s*Name)", Pattern.CASE_INSENSITIVE)),
+            new ReceiptFieldSpec("beneficiaryBank", Pattern.compile("(?:Ten\\s*ngan\\s*hang\\s*huong(?:[\\s/()\\-]{0,6}Beneficiary\\s*Bank(?:\\s*Name)?\\s*\\)?)?|Ngan\\s*hang\\s*huong(?:[\\s/()\\-]{0,6}Beneficiary\\s*Bank(?:\\s*Name)?\\s*\\)?)?|Beneficiary\\s*Bank(?:\\s*Name)?)", Pattern.CASE_INSENSITIVE)),
+            new ReceiptFieldSpec("amountText", Pattern.compile("(?:So\\s*tien(?!\\s*phi|\\s*bang\\s*chu)(?:\\s*giao\\s*dich|\\s*chuyen(?:\\s*khoan)?)?(?:[\\s/()\\-]{0,6}(?:Transaction\\s*)?Amount\\s*\\)?)?)", Pattern.CASE_INSENSITIVE)),
+            new ReceiptFieldSpec("chargeCode", Pattern.compile("(?:Loai\\s*phi(?:[\\s/()\\-]{0,6}Charge\\s*Code\\s*\\)?)?|Charge\\s*Code)", Pattern.CASE_INSENSITIVE)),
+            new ReceiptFieldSpec("chargeAmountBlock", Pattern.compile("(?:So\\s*tien\\s*phi(?:[\\s/()\\-]{0,6}Charge\\s*Amount)?(?:\\s*Net\\s*income)?(?:\\s*VAT)?|Charge\\s*Amount(?:\\s*Net\\s*income)?(?:\\s*VAT)?)", Pattern.CASE_INSENSITIVE)),
+            new ReceiptFieldSpec("detailsOfPayment", Pattern.compile("(?:Noi\\s*dung(?:\\s*(?:chuyen\\s*tien|giao\\s*dich))?(?:[\\s/()\\-]{0,6}(?:Details\\s*of\\s*Payment|Details|Remarks|Content|Description)\\s*\\)?)?|Details\\s*of\\s*Payment)", Pattern.CASE_INSENSITIVE))
     );
 
     @Override
@@ -232,7 +263,11 @@ public class VietcombankParserPlugin implements FinancialMessageParserPlugin {
         // 4. Timestamp
         Instant occurredAt = VietnameseBankParsingSupport.extractTimestampOrDefault(rawMessage, receivedAt);
 
-        // 5. Reference code & actual description
+        // 5. Structured VCB e-receipt fields (for VCB Digibank HTML / flattened email receipts)
+        Map<String, String> receiptFields = extractReceiptFields(ascii);
+        String structuredReceipt = buildStructuredReceipt(receiptFields);
+
+        // 6. Reference code & actual description
         String refCode = null;
         String cleanDesc = null;
 
@@ -260,36 +295,53 @@ public class VietcombankParserPlugin implements FinancialMessageParserPlugin {
                 }
             }
         } else {
-            Matcher transRefMatcher = EMAIL_TRANS_REF_PATTERN.matcher(ascii);
-            if (transRefMatcher.find()) {
-                refCode = transRefMatcher.group(1).trim();
-            }
-            Matcher noRefDesc = NO_REF_DESC_PATTERN.matcher(ascii);
-            if (noRefDesc.find()) {
-                cleanDesc = noRefDesc.group(1).trim();
+            if (receiptFields.containsKey("orderNumber")) {
+                refCode = receiptFields.get("orderNumber");
             } else {
-                cleanDesc = ascii;
+                Matcher transRefMatcher = EMAIL_TRANS_REF_PATTERN.matcher(ascii);
+                if (transRefMatcher.find()) {
+                    refCode = transRefMatcher.group(1).trim();
+                }
+            }
+
+            if (receiptFields.containsKey("detailsOfPayment")) {
+                cleanDesc = receiptFields.get("detailsOfPayment");
+            } else {
+                Matcher noRefDesc = NO_REF_DESC_PATTERN.matcher(ascii);
+                if (noRefDesc.find()) {
+                    cleanDesc = stripBoilerplate(noRefDesc.group(1).trim());
+                } else {
+                    cleanDesc = stripBoilerplate(ascii);
+                }
             }
         }
 
-        // Strip trailing boilerplate ".CT tu ..." if present for cleaner display while preserving key text
+        // Strip trailing boilerplate ".CT tu ..." and email legal text
         if (cleanDesc == null || cleanDesc.isBlank()) {
-            cleanDesc = ascii;
+            cleanDesc = stripBoilerplate(ascii);
         } else {
+            cleanDesc = stripBoilerplate(cleanDesc);
             String cleanedNoBoiler = cleanDesc.replaceAll("\\.?CT\\s+tu\\s+\\d+.*$", "").trim();
             if (!cleanedNoBoiler.isBlank()) {
                 cleanDesc = cleanedNoBoiler;
             }
         }
 
-        // 6. Detect internal MoMo counterparty transfer hint
+        // 7. Detect internal MoMo counterparty transfer hint (exclude MomoQR merchant payments like CIRCLE K)
         String upperDescAndRaw = (upper + " " + cleanDesc.toUpperCase(Locale.ROOT));
-        boolean isMoMoTransfer = upperDescAndRaw.contains("MOMO")
+        boolean hasMoMoQrOnly = upperDescAndRaw.contains("MOMOQR")
+                && !upperDescAndRaw.contains("VI MOMO")
+                && !upperDescAndRaw.contains("NAP TIEN VI MOMO")
+                && !upperDescAndRaw.contains("NAP VI MOMO");
+        boolean isMoMoTransfer = !hasMoMoQrOnly && (upperDescAndRaw.contains("MOMO")
                 || upperDescAndRaw.contains("M_SERVICE")
-                || upperDescAndRaw.contains("MSERVICE");
+                || upperDescAndRaw.contains("MSERVICE"));
 
+        String beneficiaryName = receiptFields.get("beneficiaryName");
         String counterpartyProvider = isMoMoTransfer ? "MOMO" : null;
-        String counterpartyHint = isMoMoTransfer ? "MOMO" : null;
+        String counterpartyHint = isMoMoTransfer
+                ? "MOMO"
+                : (beneficiaryName != null && !beneficiaryName.isBlank() ? beneficiaryName : null);
 
         return Optional.of(new ParsedBalanceEvent(
                 PROVIDER_VCB,
@@ -303,8 +355,132 @@ public class VietcombankParserPlugin implements FinancialMessageParserPlugin {
                 counterpartyHint,
                 isMoMoTransfer,
                 counterpartyProvider,
-                occurredAt
+                occurredAt,
+                structuredReceipt
         ));
+    }
+
+    private record LabelSpan(String key, int start, int end) {}
+
+    private Map<String, String> extractReceiptFields(String ascii) {
+        Map<String, String> result = new LinkedHashMap<>();
+        if (ascii == null || ascii.isBlank()) {
+            return result;
+        }
+        String upper = ascii.toUpperCase(Locale.ROOT);
+        boolean looksLikeReceipt = upper.contains("BIEN LAI CHUYEN TIEN")
+                || upper.contains("PAYMENT RECEIPT")
+                || upper.contains("TAI KHOAN NGUOI HUONG")
+                || upper.contains("CREDIT ACCOUNT")
+                || upper.contains("SO LENH GIAO DICH");
+        if (!looksLikeReceipt) {
+            return result;
+        }
+
+        List<LabelSpan> spans = new ArrayList<>();
+        for (ReceiptFieldSpec spec : RECEIPT_FIELD_SPECS) {
+            Matcher m = spec.pattern().matcher(ascii);
+            if (m.find()) {
+                spans.add(new LabelSpan(spec.key(), m.start(), m.end()));
+            }
+        }
+        if (spans.size() < 2) {
+            return result;
+        }
+        spans.sort(Comparator.comparingInt(LabelSpan::start).thenComparingInt(LabelSpan::end));
+
+        // Remove overlapping spans
+        List<LabelSpan> nonOverlapping = new ArrayList<>();
+        int cursor = 0;
+        for (LabelSpan span : spans) {
+            if (span.start() >= cursor) {
+                nonOverlapping.add(span);
+                cursor = span.end();
+            }
+        }
+
+        int receiptEnd = ascii.length();
+        Matcher cutoffMatcher = BOILERPLATE_CUTOFF_PATTERN.matcher(ascii);
+        if (cutoffMatcher.find()) {
+            receiptEnd = cutoffMatcher.start();
+        }
+
+        for (int i = 0; i < nonOverlapping.size(); i++) {
+            LabelSpan current = nonOverlapping.get(i);
+            int valStart = current.end();
+            int valEnd = (i + 1 < nonOverlapping.size())
+                    ? nonOverlapping.get(i + 1).start()
+                    : receiptEnd;
+            if (valEnd <= valStart) {
+                continue;
+            }
+            String rawVal = ascii.substring(valStart, valEnd)
+                    .replaceAll("^[\\s:\\-/]+", "")
+                    .replaceAll("\\s+", " ")
+                    .trim();
+            if (!rawVal.isBlank()) {
+                result.put(current.key(), rawVal);
+            }
+        }
+        return result;
+    }
+
+    private String buildStructuredReceipt(Map<String, String> fields) {
+        if (fields.size() < 2) {
+            return null;
+        }
+        List<String> lines = new ArrayList<>();
+        appendFieldLine(lines, "transDateTime", fields.get("transDateTime"));
+        appendFieldLine(lines, "orderNumber", fields.get("orderNumber"));
+        appendFieldLine(lines, "debitAccount", fields.get("debitAccount"));
+        appendFieldLine(lines, "remitterName", fields.get("remitterName"));
+        appendFieldLine(lines, "creditAccount", fields.get("creditAccount"));
+        appendFieldLine(lines, "beneficiaryName", fields.get("beneficiaryName"));
+        appendFieldLine(lines, "beneficiaryBank", fields.get("beneficiaryBank"));
+        appendFieldLine(lines, "amountText", fields.get("amountText"));
+
+        String chargeCode = fields.get("chargeCode");
+        if (chargeCode != null && !chargeCode.isBlank()) {
+            appendFieldLine(lines, "chargeCode", chargeCode);
+        }
+
+        String feeBlock = fields.get("chargeAmountBlock");
+        if (feeBlock != null && !feeBlock.isBlank()) {
+            List<String> feeTokens = new ArrayList<>();
+            Matcher m = VND_TOKEN_PATTERN.matcher(feeBlock);
+            while (m.find() && feeTokens.size() < 3) {
+                feeTokens.add(m.group(1) + " VND");
+            }
+            if (!feeTokens.isEmpty()) {
+                appendFieldLine(lines, "chargeAmount", feeTokens.get(0));
+            }
+            if (feeTokens.size() > 1) {
+                appendFieldLine(lines, "netIncome", feeTokens.get(1));
+            }
+            if (feeTokens.size() > 2) {
+                appendFieldLine(lines, "vatAmount", feeTokens.get(2));
+            }
+        }
+
+        appendFieldLine(lines, "detailsOfPayment", fields.get("detailsOfPayment"));
+        return lines.isEmpty() ? null : String.join("\n", lines);
+    }
+
+    private void appendFieldLine(List<String> lines, String key, String value) {
+        if (value != null && !value.isBlank()) {
+            lines.add(key + ": " + value.replace("\n", " ").replace("\r", " ").trim());
+        }
+    }
+
+    private String stripBoilerplate(String text) {
+        if (text == null || text.isBlank()) {
+            return "";
+        }
+        Matcher m = BOILERPLATE_CUTOFF_PATTERN.matcher(text);
+        if (m.find() && m.start() > 0) {
+            return text.substring(0, m.start()).replaceAll("[\\s\\-]+$", "").trim();
+        }
+        return text.trim();
     }
 
     private int findFirstRefSeparator(String refTail) {

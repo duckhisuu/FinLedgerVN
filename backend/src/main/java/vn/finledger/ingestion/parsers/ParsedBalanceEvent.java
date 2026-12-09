@@ -18,8 +18,40 @@ public record ParsedBalanceEvent(
         String counterpartyHint,
         boolean linkedBankTransfer,
         String counterpartyProviderCode,
-        Instant occurredAt
+        Instant occurredAt,
+        String structuredReceipt
 ) {
+    public ParsedBalanceEvent(
+            String providerCode,
+            IngestionChannel channel,
+            String accountIdentifier,
+            TransferDirection transferDirection,
+            BigDecimal amount,
+            BigDecimal runningBalanceAfterTx,
+            String rawDescription,
+            String extractedReferenceCode,
+            String counterpartyHint,
+            boolean linkedBankTransfer,
+            String counterpartyProviderCode,
+            Instant occurredAt
+    ) {
+        this(
+                providerCode,
+                channel,
+                accountIdentifier,
+                transferDirection,
+                amount,
+                runningBalanceAfterTx,
+                rawDescription,
+                extractedReferenceCode,
+                counterpartyHint,
+                linkedBankTransfer,
+                counterpartyProviderCode,
+                occurredAt,
+                null
+        );
+    }
+
     public ParsedBalanceEvent(
             String providerCode,
             IngestionChannel channel,
@@ -46,7 +78,8 @@ public record ParsedBalanceEvent(
                 counterpartyHint != null && ("VCB".equalsIgnoreCase(counterpartyHint) || "MOMO".equalsIgnoreCase(counterpartyHint))
                         ? counterpartyHint.toUpperCase()
                         : null,
-                occurredAt
+                occurredAt,
+                null
         );
     }
 }

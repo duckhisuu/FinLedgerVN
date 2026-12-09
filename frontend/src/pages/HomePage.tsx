@@ -21,6 +21,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { CategoryIcon } from '../components/CategoryIcon';
 import { AnimatedCurrency } from '../components/ui/AnimatedCurrency';
+import { getCleanTransactionTitle } from '../utils/bankReceiptParser';
 import { formatCompactVnd, formatSignedVnd, formatVnd } from '../utils/format';
 
 export function HomePage() {
@@ -535,7 +536,7 @@ export function HomePage() {
                       />
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-slate-100 truncate">
-                          {tx.description || tx.categoryName || 'Giao dịch'}
+                          {getCleanTransactionTitle(tx.description, tx.categoryName)}
                         </p>
                         <p className="text-[11px] text-slate-400 truncate mt-0.5">
                           {tx.walletName}

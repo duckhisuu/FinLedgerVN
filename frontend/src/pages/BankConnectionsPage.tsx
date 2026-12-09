@@ -39,6 +39,7 @@ import {
 } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { AnimatedCurrency } from '../components/ui/AnimatedCurrency';
+import { getCleanTransactionTitle } from '../utils/bankReceiptParser';
 
 const formatVndPlain = (val: number) =>
   new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(Math.round(val));
@@ -404,11 +405,10 @@ export function BankConnectionsPage() {
       {/* Gmail OAuth Status Banner */}
       {gmailBanner && (
         <div
-          className={`p-3.5 rounded-2xl border text-xs sm:text-sm flex items-center justify-between gap-3 ${
-            gmailBanner.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
-              : 'bg-rose-500/10 border-rose-500/30 text-rose-200'
-          }`}
+          className={`p-3.5 rounded-2xl border text-xs sm:text-sm flex items-center justify-between gap-3 ${gmailBanner.type === 'success'
+            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+            : 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+            }`}
         >
           <div className="flex items-center gap-2.5">
             {gmailBanner.type === 'success' ? (
@@ -462,21 +462,19 @@ export function BankConnectionsPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span
-                      className={`w-2 h-2 rounded-full ${
-                        gmailStatus.lastSyncStatus === 'REAUTH_REQUIRED'
-                          ? 'bg-amber-400'
-                          : 'bg-emerald-400 animate-pulse'
-                      }`}
+                      className={`w-2 h-2 rounded-full ${gmailStatus.lastSyncStatus === 'REAUTH_REQUIRED'
+                        ? 'bg-amber-400'
+                        : 'bg-emerald-400 animate-pulse'
+                        }`}
                     />
                     <span className="text-xs font-semibold text-white">
                       {gmailStatus.gmailEmail}
                     </span>
                     <span
-                      className={`text-[10px] px-2 py-0.5 rounded-full font-medium border ${
-                        gmailStatus.lastSyncStatus === 'REAUTH_REQUIRED'
-                          ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                          : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25'
-                      }`}
+                      className={`text-[10px] px-2 py-0.5 rounded-full font-medium border ${gmailStatus.lastSyncStatus === 'REAUTH_REQUIRED'
+                        ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                        : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25'
+                        }`}
                     >
                       {gmailStatus.lastSyncStatus === 'REAUTH_REQUIRED'
                         ? 'Cần cấp lại quyền'
@@ -676,11 +674,10 @@ export function BankConnectionsPage() {
               <button
                 type="button"
                 onClick={() => setSyncTab('PASTE')}
-                className={`py-2 px-2 rounded-xl text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  syncTab === 'PASTE'
-                    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
-                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
-                }`}
+                className={`py-2 px-2 rounded-xl text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-1.5 transition-all cursor-pointer ${syncTab === 'PASTE'
+                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
+                  : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                  }`}
               >
                 <ClipboardPaste className="w-3.5 h-3.5 shrink-0" />
                 <span>Dán tin nhắn</span>
@@ -692,11 +689,10 @@ export function BankConnectionsPage() {
               <button
                 type="button"
                 onClick={() => setSyncTab('STATEMENT')}
-                className={`py-2 px-2 rounded-xl text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  syncTab === 'STATEMENT'
-                    ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/35'
-                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
-                }`}
+                className={`py-2 px-2 rounded-xl text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-1.5 transition-all cursor-pointer ${syncTab === 'STATEMENT'
+                  ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/35'
+                  : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                  }`}
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
                 <span>Nhập sao kê</span>
@@ -708,11 +704,10 @@ export function BankConnectionsPage() {
               <button
                 type="button"
                 onClick={() => setSyncTab('AUTO')}
-                className={`py-2 px-2 rounded-xl text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  syncTab === 'AUTO'
-                    ? 'bg-white/[0.1] text-white border border-white/[0.15]'
-                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
-                }`}
+                className={`py-2 px-2 rounded-xl text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-1.5 transition-all cursor-pointer ${syncTab === 'AUTO'
+                  ? 'bg-white/[0.1] text-white border border-white/[0.15]'
+                  : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                  }`}
               >
                 <Smartphone className="w-3.5 h-3.5 shrink-0" />
                 <span>Nâng cao (ĐT)</span>
@@ -862,11 +857,10 @@ export function BankConnectionsPage() {
                       key={tab}
                       type="button"
                       onClick={() => setGuideTab(tab)}
-                      className={`flex-1 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
-                        guideTab === tab
-                          ? 'bg-white/[0.1] text-white border border-white/[0.1]'
-                          : 'text-slate-400 hover:text-slate-200'
-                      }`}
+                      className={`flex-1 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${guideTab === tab
+                        ? 'bg-white/[0.1] text-white border border-white/[0.1]'
+                        : 'text-slate-400 hover:text-slate-200'
+                        }`}
                     >
                       {tab === 'IOS' ? 'iPhone (Phím tắt)' : tab === 'ANDROID' ? 'Android' : 'Email Filter (B)'}
                     </button>
@@ -1098,13 +1092,12 @@ export function BankConnectionsPage() {
                   >
                     <div className="flex items-start gap-3 min-w-0">
                       <div
-                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
-                          isTransfer
-                            ? 'bg-cyan-500/10 border-cyan-500/25 text-cyan-400'
-                            : isIn
-                              ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-400'
-                              : 'bg-rose-500/10 border-rose-500/25 text-rose-400'
-                        }`}
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${isTransfer
+                          ? 'bg-cyan-500/10 border-cyan-500/25 text-cyan-400'
+                          : isIn
+                            ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-400'
+                            : 'bg-rose-500/10 border-rose-500/25 text-rose-400'
+                          }`}
                       >
                         {isTransfer ? (
                           <ArrowLeftRight className="w-4 h-4" />
@@ -1121,7 +1114,7 @@ export function BankConnectionsPage() {
                             {ev.providerCode}
                           </span>
                           <span className="text-xs font-semibold text-slate-100 truncate max-w-[220px]">
-                            {ev.description || ev.walletName}
+                            {getCleanTransactionTitle(ev.description, ev.walletName)}
                           </span>
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
@@ -1154,13 +1147,12 @@ export function BankConnectionsPage() {
                           showSign={!isTransfer}
                           hideBalance={hideBalance}
                           showCurrencySymbol={false}
-                          className={`text-sm font-bold ${
-                            isTransfer
-                              ? 'text-cyan-300'
-                              : isIn
-                                ? 'text-emerald-400'
-                                : 'text-rose-400'
-                          }`}
+                          className={`text-sm font-bold ${isTransfer
+                            ? 'text-cyan-300'
+                            : isIn
+                              ? 'text-emerald-400'
+                              : 'text-rose-400'
+                            }`}
                         />
                         <span className="font-mono text-[10px] text-slate-500">VND</span>
                       </div>
@@ -1301,11 +1293,10 @@ function ProviderSelector({
           key={opt.id}
           type="button"
           onClick={() => onChange(opt.id)}
-          className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
-            value === opt.id
-              ? 'bg-white/[0.12] text-white'
-              : 'text-slate-400 hover:text-slate-200'
-          }`}
+          className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${value === opt.id
+            ? 'bg-white/[0.12] text-white'
+            : 'text-slate-400 hover:text-slate-200'
+            }`}
         >
           {opt.label}
         </button>
@@ -1386,9 +1377,8 @@ function ImportSummaryBox({ summary }: { summary: QuickImportSummary }) {
                   </span>
                 </div>
                 <p
-                  className={`text-[11px] ${
-                    isDup ? 'text-slate-400' : isOk ? 'text-emerald-400/90' : 'text-amber-300'
-                  }`}
+                  className={`text-[11px] ${isDup ? 'text-slate-400' : isOk ? 'text-emerald-400/90' : 'text-amber-300'
+                    }`}
                 >
                   {it.message}
                   {it.occurredAt ? ` • ${new Date(it.occurredAt).toLocaleDateString('vi-VN')}` : ''}
@@ -1479,11 +1469,10 @@ function SourceTelemetryCard({
         <div className="flex items-center gap-2">
           {source ? (
             <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold border ${
-                isEmerald
-                  ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25'
-                  : 'bg-pink-500/10 text-pink-300 border-pink-500/25'
-              }`}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold border ${isEmerald
+                ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25'
+                : 'bg-pink-500/10 text-pink-300 border-pink-500/25'
+                }`}
             >
               <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${dotColor}`} />
               ĐANG HOẠT ĐỘNG

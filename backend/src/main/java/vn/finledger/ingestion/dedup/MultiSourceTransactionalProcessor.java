@@ -205,9 +205,21 @@ public class MultiSourceTransactionalProcessor {
     private String buildJournalDescription(String providerCode, ParsedBalanceEvent event) {
         String prefix = "[" + providerCode + "] ";
         String body = event.rawDescription() != null && !event.rawDescription().isBlank()
-                ? event.rawDescription()
+                ? event.rawDescription().trim()
                 : "Biến động số dư tự động";
-        return prefix + body;
+
+        String firstLine;
+        if (event.counterpartyHint() != null && !event.counterpartyHint().isBlank()
+                && !body.toUpperCase().contains(event.counterpartyHint().trim().toUpperCase())) {
+            firstLine = prefix + event.counterpartyHint().trim() + " · " + body;
+        } else {
+            firstLine = prefix + body;
+        }
+
+        if (event.structuredReceipt() != null && !event.structuredReceipt().isBlank()) {
+            return firstLine + "\n---RECEIPT---\n" + event.structuredReceipt().trim();
+        }
+        return firstLine;
     }
 
     private void recordAuditLog(

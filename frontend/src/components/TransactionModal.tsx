@@ -18,6 +18,7 @@ import {
 } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { CategoryIcon, AVAILABLE_COLORS, AVAILABLE_ICONS } from './CategoryIcon';
+import { getCleanTransactionTitle } from '../utils/bankReceiptParser';
 import { formatVnd } from '../utils/format';
 
 export function TransactionModal() {
@@ -89,7 +90,7 @@ export function TransactionModal() {
           setWalletId(editTx.walletId);
           setToWalletId(editTx.toWalletId || walletRes.wallets[1]?.id || '');
           setCategoryId(editTx.categoryId || '');
-          setDescription(editTx.description || '');
+          setDescription(getCleanTransactionTitle(editTx.description, ''));
           setTxDate(new Date(editTx.transactionDate).toISOString().slice(0, 10));
         } else {
           const initialMode = txModalPreset.mode || 'EXPENSE';

@@ -215,4 +215,51 @@ class GmailOAuthSyncUnitTest {
         );
         assertThat(parsed).isEmpty();
     }
+
+    @Test
+    @DisplayName("Flattened VCB Digibank receipt with MomoQR memo extracts structured receipt without disclaimer or MoMo internal transfer false positive")
+    void testFlattenedVcbCircleKMomoQrReceipt() {
+        String realVcbFlattenedEmail =
+                "Bien lai chuyen tien qua tai khoan Payment Receipt "
+                        + "Ngay, gio giao dich Trans. Date, Time 09:32 Thu Tu 09/12/2026 "
+                        + "So lenh giao dich Order Number 1740826718 "
+                        + "Tai khoan nguoi chuyen Debit Account 1031755998 "
+                        + "Ten nguoi chuyen tien Remitter's Name PHAM DUC HIEU "
+                        + "Tai khoan nguoi huong Credit Account VQRQAOGMK6746 "
+                        + "Ten nguoi huong Beneficiary Name CIRCLE K "
+                        + "Ten ngan hang huong Beneficiary Bank Name Ngan hang Quan Doi "
+                        + "So tien Amount 60,000 VND "
+                        + "Loai phi Charge Code Nguoi chuyen tra Exclude "
+                        + "So tien phi Charge Amount Net income VAT 0 VND 0 VND 0 VND "
+                        + "Noi dung chuyen tien Details of Payment MomoQR "
+                        + "Cam on Quy khach da su dung dich vu cua Vietcombank! Thank you for banking with Vietcombank! "
+                        + "Luu y : Bien lai chuyen tien nay khong thay cho cac cam ket cua NHTMCP Ngoai Thuong Viet Nam.";
+
+        VietcombankParserPlugin vcbPlugin = new VietcombankParserPlugin();
+        ParsedBalanceEvent ev = vcbPlugin.parse(
+                "VCBDigibank@info.vietcombank.com.vn",
+                "Biên lai chuyển tiền qua tài khoản",
+                realVcbFlattenedEmail,
+                IngestionChannel.EMAIL,
+                Instant.now()
+        ).orElseThrow();
+
+        assertThat(ev.providerCode()).isEqualTo("VCB");
+        assertThat(ev.transferDirection()).isEqualTo(TransferDirection.OUT);
+        assertThat(ev.amount()).isEqualByComparingTo("60000");
+        assertThat(ev.accountIdentifier()).isEqualTo("1031755998");
+        assertThat(ev.extractedReferenceCode()).isEqualTo("1740826718");
+        assertThat(ev.rawDescription()).isEqualTo("MomoQR");
+        assertThat(ev.rawDescription()).doesNotContain("Cam on Quy khach");
+        assertThat(ev.counterpartyHint()).isEqualTo("CIRCLE K");
+        assertThat(ev.linkedBankTransfer()).isFalse();
+        assertThat(ev.structuredReceipt())
+                .isNotNull()
+                .contains("beneficiaryName: CIRCLE K")
+                .contains("creditAccount: VQRQAOGMK6746")
+                .contains("beneficiaryBank: Ngan hang Quan Doi")
+                .contains("remitterName: PHAM DUC HIEU")
+                .contains("chargeAmount: 0 VND")
+                .doesNotContain("Cam on Quy khach");
+    }
 }

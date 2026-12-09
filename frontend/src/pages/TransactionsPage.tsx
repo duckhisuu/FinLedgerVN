@@ -18,7 +18,9 @@ import {
 } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { CategoryIcon } from '../components/CategoryIcon';
+import { BankReceiptTable } from '../components/BankReceiptTable';
 import { RichEmptyState } from '../components/ui/RichEmptyState';
+import { getCleanTransactionTitle, parseBankReceipt } from '../utils/bankReceiptParser';
 import {
   formatDateHeaderVi,
   formatSignedVnd,
@@ -46,6 +48,11 @@ export function TransactionsPage() {
   const [loading, setLoading] = useState(true);
   const [selectedTx, setSelectedTx] = useState<PersonalTransaction | null>(null);
   const [cancelling, setCancelling] = useState(false);
+
+  const parsedReceipt = useMemo(
+    () => (selectedTx ? parseBankReceipt(selectedTx.description) : null),
+    [selectedTx]
+  );
 
   useEffect(() => {
     financeApi
@@ -337,7 +344,7 @@ export function TransactionsPage() {
                               tx.cancelled ? 'line-through' : ''
                             }`}
                           >
-                            {tx.description || tx.categoryName || 'Giao dịch'}
+                            {getCleanTransactionTitle(tx.description, tx.categoryName)}
                           </p>
                           {tx.cancelled && (
                             <span className="px-1.5 py-0.5 rounded bg-slate-700/60 text-[10px] text-slate-300">
@@ -379,69 +386,130 @@ export function TransactionsPage() {
 
       {/* Transaction Detail & Action Modal */}
       {selectedTx && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4">
-          <div className="w-full max-w-md bg-[#141923] border border-white/[0.08] rounded-t-3xl sm:rounded-3xl p-5 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedTx(null);
+          }}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
+        >
+          <div
+            className={`w-full ${
+              parsedReceipt ? 'max-w-xl' : 'max-w-md'
+            } max-h-[90vh] flex flex-col bg-[#141923] border border-white/[0.08] rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden`}
+          >
+            {/* Sticky Modal Header */}
+            <div className="px-5 py-4 border-b border-white/[0.06] flex items-center justify-between shrink-0 bg-[#141923]">
               <h3 className="text-base font-bold text-white">Chi tiết giao dịch</h3>
               <button
+                type="button"
                 onClick={() => setSelectedTx(null)}
-                className="p-1.5 rounded-full text-slate-400 hover:text-white"
+                className="p-1.5 rounded-full text-slate-400 hover:text-white hover:bg-white/[0.06] cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-4 rounded-2xl bg-[#0c1017] border border-white/[0.05] text-center space-y-1">
-              <p className="text-xs text-slate-400">
-                {selectedTx.categoryName || selectedTx.type}
-              </p>
-              <p
-                className={`text-2xl font-extrabold mono-num ${
-                  selectedTx.type === 'INCOME'
-                    ? 'text-[#22c55e]'
-                    : selectedTx.type === 'TRANSFER'
-                      ? 'text-sky-400'
-                      : 'text-rose-400'
-                }`}
-              >
-                {formatSignedVnd(selectedTx.amount, selectedTx.type)}
-              </p>
-              <p className="text-sm text-slate-200 font-medium pt-1">
-                {selectedTx.description}
-              </p>
-            </div>
-
-            <div className="space-y-2 text-xs text-slate-300">
-              <div className="flex justify-between py-1.5 border-b border-white/[0.05]">
-                <span className="text-slate-400">Ví thực hiện</span>
-                <span className="font-semibold text-white">
-                  {selectedTx.walletName}
-                  {selectedTx.toWalletName ? ` → ${selectedTx.toWalletName}` : ''}
-                </span>
-              </div>
-              <div className="flex justify-between py-1.5 border-b border-white/[0.05]">
-                <span className="text-slate-400">Thời gian</span>
-                <span className="font-medium">
-                  {new Date(selectedTx.transactionDate).toLocaleString('vi-VN')}
-                </span>
-              </div>
-              {selectedTx.breakdown && selectedTx.breakdown.length > 1 && (
-                <div className="pt-2 space-y-1.5">
-                  <span className="text-slate-400 block">Phân bổ danh mục:</span>
-                  {selectedTx.breakdown.map((b, i) => (
-                    <div key={i} className="flex justify-between text-slate-200">
-                      <span>• {b.categoryName}</span>
-                      <span className="mono-num">{formatVnd(b.amount)}</span>
+            {/* Scrollable Body */}
+            <div className="p-5 overflow-y-auto space-y-4 flex-1">
+              {parsedReceipt ? (
+                <>
+                  {/* Compact Top Amount & Category Bar */}
+                  <div className="px-4 py-3 rounded-2xl bg-[#0c1017] border border-white/[0.06] flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/[0.06] text-slate-300 border border-white/[0.08]">
+                          {selectedTx.categoryName || selectedTx.type}
+                        </span>
+                        <span className="text-[11px] text-slate-400 truncate">
+                          {selectedTx.walletName}
+                        </span>
+                      </div>
+                      <p className="text-sm font-semibold text-white truncate">
+                        {parsedReceipt.summaryTitle}
+                      </p>
                     </div>
-                  ))}
+                    <div className="flex items-baseline gap-1.5 shrink-0">
+                      <span
+                        className={`text-xl font-extrabold mono-num ${
+                          selectedTx.type === 'INCOME'
+                            ? 'text-[#22c55e]'
+                            : selectedTx.type === 'TRANSFER'
+                              ? 'text-sky-400'
+                              : 'text-rose-400'
+                        }`}
+                      >
+                        {selectedTx.type === 'INCOME'
+                          ? '+'
+                          : selectedTx.type === 'EXPENSE' || selectedTx.type === 'RECEIPT_SCAN'
+                            ? '-'
+                            : ''}
+                        {Math.abs(Math.round(selectedTx.amount)).toLocaleString('vi-VN')}
+                      </span>
+                      <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white/[0.06] text-slate-300">
+                        VND
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Structured Bank Email Receipt Table */}
+                  <BankReceiptTable receipt={parsedReceipt} />
+                </>
+              ) : (
+                <div className="p-4 rounded-2xl bg-[#0c1017] border border-white/[0.05] text-center space-y-1">
+                  <p className="text-xs text-slate-400">
+                    {selectedTx.categoryName || selectedTx.type}
+                  </p>
+                  <p
+                    className={`text-2xl font-extrabold mono-num ${
+                      selectedTx.type === 'INCOME'
+                        ? 'text-[#22c55e]'
+                        : selectedTx.type === 'TRANSFER'
+                          ? 'text-sky-400'
+                          : 'text-rose-400'
+                    }`}
+                  >
+                    {formatSignedVnd(selectedTx.amount, selectedTx.type)}
+                  </p>
+                  <p className="text-sm text-slate-200 font-medium pt-1 break-words">
+                    {selectedTx.description}
+                  </p>
                 </div>
               )}
+
+              {/* Compact Ledger Metadata */}
+              <div className="space-y-2 text-xs text-slate-300 px-1">
+                <div className="flex justify-between py-1.5 border-b border-white/[0.05]">
+                  <span className="text-slate-400">Ví thực hiện</span>
+                  <span className="font-semibold text-white">
+                    {selectedTx.walletName}
+                    {selectedTx.toWalletName ? ` → ${selectedTx.toWalletName}` : ''}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1.5 border-b border-white/[0.05]">
+                  <span className="text-slate-400">Thời gian ghi sổ</span>
+                  <span className="font-medium font-mono">
+                    {new Date(selectedTx.transactionDate).toLocaleString('vi-VN')}
+                  </span>
+                </div>
+                {selectedTx.breakdown && selectedTx.breakdown.length > 1 && (
+                  <div className="pt-2 space-y-1.5">
+                    <span className="text-slate-400 block">Phân bổ danh mục:</span>
+                    {selectedTx.breakdown.map((b, i) => (
+                      <div key={i} className="flex justify-between text-slate-200">
+                        <span>• {b.categoryName}</span>
+                        <span className="mono-num">{formatVnd(b.amount)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
+            {/* Sticky Action Footer */}
             {!selectedTx.cancelled &&
               selectedTx.type !== 'OPENING_BALANCE' &&
               selectedTx.type !== 'ADJUSTMENT' && (
-                <div className="grid grid-cols-2 gap-2.5 pt-2">
+                <div className="px-5 py-3.5 border-t border-white/[0.06] bg-[#141923] shrink-0 grid grid-cols-2 gap-2.5">
                   {selectedTx.type !== 'RECEIPT_SCAN' && (
                     <button
                       type="button"
@@ -450,7 +518,7 @@ export function TransactionsPage() {
                         setSelectedTx(null);
                         openTransactionModal({ editTransaction: tx });
                       }}
-                      className="py-2.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] text-white text-xs font-semibold flex items-center justify-center gap-1.5"
+                      className="py-2.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <Edit3 className="w-4 h-4" />
                       <span>Chỉnh sửa</span>
@@ -460,7 +528,7 @@ export function TransactionsPage() {
                     type="button"
                     disabled={cancelling}
                     onClick={() => handleCancelTransaction(selectedTx)}
-                    className={`py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 text-xs font-semibold flex items-center justify-center gap-1.5 ${
+                    className={`py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
                       selectedTx.type === 'RECEIPT_SCAN' ? 'col-span-2' : ''
                     }`}
                   >
