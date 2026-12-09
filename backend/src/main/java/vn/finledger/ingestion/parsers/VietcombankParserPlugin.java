@@ -20,7 +20,27 @@ public class VietcombankParserPlugin implements FinancialMessageParserPlugin {
     public static final String PROVIDER_VCB = "VCB";
 
     private static final Pattern ACCOUNT_PATTERN = Pattern.compile(
-            "(?:SO\\s*DU\\s*TK|SD\\s*TK|TK\\s*VCB|TAI\\s*KHOAN(?:\\s+THANH\\s+TOAN)?|TK)\\s*[:.]?\\s*(?:VCB\\s*)?(\\d{8,18})\\b",
+            "(?:SO\\s*DU\\s*TK|SD\\s*TK|TK\\s*VCB|TAI\\s*KHOAN(?:\\s+TRICH\\s+NO|\\s+GHI\\s+CO|\\s+THANH\\s+TOAN)?|TK)\\s*[:.]?\\s*(?:VCB\\s*)?(\\d{8,18})\\b",
+            Pattern.CASE_INSENSITIVE
+    );
+
+    private static final Pattern DEBIT_ACCOUNT_PATTERN = Pattern.compile(
+            "(?:TAI\\s*KHOAN\\s*TRICH\\s*NO|TK\\s*TRICH\\s*NO)\\s*[:.]?\\s*(?:VCB\\s*)?(\\d{6,18})",
+            Pattern.CASE_INSENSITIVE
+    );
+
+    private static final Pattern CREDIT_ACCOUNT_PATTERN = Pattern.compile(
+            "(?:TAI\\s*KHOAN\\s*GHI\\s*CO|TK\\s*GHI\\s*CO)\\s*[:.]?\\s*(?:VCB\\s*)?(\\d{6,18})",
+            Pattern.CASE_INSENSITIVE
+    );
+
+    private static final Pattern UNSIGNED_TABLE_AMOUNT_PATTERN = Pattern.compile(
+            "(?:so\\s*tien(?:\\s*giao\\s*dich|\\s*chuyen)?|gia\\s*tri)\\s*[:\\-]?\\s*(\\d{1,3}(?:[.,]\\d{3})+|\\d+)\\s*(?:VND|VNĐ|DONG)\\b",
+            Pattern.CASE_INSENSITIVE
+    );
+
+    private static final Pattern EMAIL_TRANS_REF_PATTERN = Pattern.compile(
+            "(?:ma\\s*giao\\s*dich|so\\s*tham\\s*chieu)\\s*[:\\-]?\\s*([A-Za-z0-9._-]{4,32})",
             Pattern.CASE_INSENSITIVE
     );
 
@@ -116,28 +136,62 @@ public class VietcombankParserPlugin implements FinancialMessageParserPlugin {
 
         // 1. Account identifier
         String accountIdentifier = null;
-        Matcher accMatcher = ACCOUNT_PATTERN.matcher(ascii);
-        if (accMatcher.find()) {
-            accountIdentifier = accMatcher.group(1);
+        Matcher debitAccMatcher = DEBIT_ACCOUNT_PATTERN.matcher(ascii);
+        if (debitAccMatcher.find()) {
+            accountIdentifier = debitAccMatcher.group(1);
+        } else {
+            Matcher accMatcher = ACCOUNT_PATTERN.matcher(ascii);
+            if (accMatcher.find()) {
+                accountIdentifier = accMatcher.group(1);
+            }
         }
 
-        // 2. Signed balance change (+/- amount)
+        // 2. Signed balance change (+/- amount), with fallback for VCB HTML/table e-receipt emails
+        TransferDirection direction;
+        BigDecimal amount;
+        int searchBalanceAfterIndex;
+
         Matcher changeMatcher = SIGNED_CHANGE_PATTERN.matcher(ascii);
         if (!changeMatcher.find()) {
             changeMatcher = UNSIGNED_CHANGE_PATTERN.matcher(ascii);
             if (!changeMatcher.find()) {
+                Matcher tableAmtMatcher = UNSIGNED_TABLE_AMOUNT_PATTERN.matcher(ascii);
+                if (!tableAmtMatcher.find()) {
+                    return Optional.empty();
+                }
+                boolean hasDebitContext = DEBIT_ACCOUNT_PATTERN.matcher(ascii).find()
+                        || upper.contains("CHUYEN KHOAN")
+                        || upper.contains("THANH TOAN")
+                        || upper.contains("TRICH NO");
+                boolean hasCreditOnlyContext = !hasDebitContext
+                        && (CREDIT_ACCOUNT_PATTERN.matcher(ascii).find() || upper.contains("NHAN TIEN"));
+                direction = hasCreditOnlyContext ? TransferDirection.IN : TransferDirection.OUT;
+                Optional<BigDecimal> tableAmtOpt = VietnameseBankParsingSupport.parseVndAmount(tableAmtMatcher.group(1));
+                if (tableAmtOpt.isEmpty() || tableAmtOpt.get().compareTo(BigDecimal.ZERO) <= 0) {
+                    return Optional.empty();
+                }
+                amount = tableAmtOpt.get();
+                searchBalanceAfterIndex = tableAmtMatcher.end();
+            } else {
+                String sign = changeMatcher.group(1);
+                direction = "-".equals(sign) ? TransferDirection.OUT : TransferDirection.IN;
+                Optional<BigDecimal> amountOpt = VietnameseBankParsingSupport.parseVndAmount(changeMatcher.group(2));
+                if (amountOpt.isEmpty() || amountOpt.get().compareTo(BigDecimal.ZERO) <= 0) {
+                    return Optional.empty();
+                }
+                amount = amountOpt.get();
+                searchBalanceAfterIndex = changeMatcher.end();
+            }
+        } else {
+            String sign = changeMatcher.group(1);
+            direction = "-".equals(sign) ? TransferDirection.OUT : TransferDirection.IN;
+            Optional<BigDecimal> amountOpt = VietnameseBankParsingSupport.parseVndAmount(changeMatcher.group(2));
+            if (amountOpt.isEmpty() || amountOpt.get().compareTo(BigDecimal.ZERO) <= 0) {
                 return Optional.empty();
             }
+            amount = amountOpt.get();
+            searchBalanceAfterIndex = changeMatcher.end();
         }
-
-        String sign = changeMatcher.group(1);
-        TransferDirection direction = "-".equals(sign) ? TransferDirection.OUT : TransferDirection.IN;
-        Optional<BigDecimal> amountOpt = VietnameseBankParsingSupport.parseVndAmount(changeMatcher.group(2));
-        if (amountOpt.isEmpty() || amountOpt.get().compareTo(BigDecimal.ZERO) <= 0) {
-            return Optional.empty();
-        }
-        BigDecimal amount = amountOpt.get();
-        int searchBalanceAfterIndex = changeMatcher.end();
 
         // 3. Running balance after tx (always look after the delta match so we don't pick up header words)
         BigDecimal runningBalance = null;
@@ -178,6 +232,10 @@ public class VietcombankParserPlugin implements FinancialMessageParserPlugin {
                 }
             }
         } else {
+            Matcher transRefMatcher = EMAIL_TRANS_REF_PATTERN.matcher(ascii);
+            if (transRefMatcher.find()) {
+                refCode = transRefMatcher.group(1).trim();
+            }
             Matcher noRefDesc = NO_REF_DESC_PATTERN.matcher(ascii);
             if (noRefDesc.find()) {
                 cleanDesc = noRefDesc.group(1).trim();

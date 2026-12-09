@@ -4,9 +4,9 @@ import { useMotionValue, useSpring, motion } from 'framer-motion';
 interface AnimatedCurrencyProps {
   value: number;
   hideBalance?: boolean;
-  hideSymbol?: boolean;
   prefix?: string;
   showSign?: boolean; // '+' for positive, '-' for negative
+  showCurrencySymbol?: boolean;
   className?: string;
   currencySymbolClassName?: string;
 }
@@ -14,9 +14,9 @@ interface AnimatedCurrencyProps {
 export function AnimatedCurrency({
   value,
   hideBalance = false,
-  hideSymbol = false,
   prefix = '',
   showSign = false,
+  showCurrencySymbol = true,
   className = '',
   currencySymbolClassName = '',
 }: AnimatedCurrencyProps) {
@@ -24,7 +24,7 @@ export function AnimatedCurrency({
     return (
       <span className={`inline-flex items-center mono-num font-mono tabular-nums tracking-tight ${className}`}>
         <span>••••••</span>
-        {!hideSymbol && (
+        {showCurrencySymbol && (
           <span className={`text-[0.72em] font-sans font-normal text-zinc-400 ml-1 select-none ${currencySymbolClassName}`}>
             ₫
           </span>
@@ -38,7 +38,7 @@ export function AnimatedCurrency({
       value={value}
       prefix={prefix}
       showSign={showSign}
-      hideSymbol={hideSymbol}
+      showCurrencySymbol={showCurrencySymbol}
       className={className}
       currencySymbolClassName={currencySymbolClassName}
     />
@@ -49,14 +49,14 @@ function AnimatedNumber({
   value,
   prefix,
   showSign,
-  hideSymbol,
+  showCurrencySymbol,
   className,
   currencySymbolClassName,
 }: {
   value: number;
   prefix: string;
   showSign: boolean;
-  hideSymbol: boolean;
+  showCurrencySymbol: boolean;
   className: string;
   currencySymbolClassName: string;
 }) {
@@ -101,7 +101,7 @@ function AnimatedNumber({
       {prefix && <span className="mr-0.5">{prefix}</span>}
       {signText && <span className="mr-0.5">{signText}</span>}
       <span>{formattedAbs}</span>
-      {!hideSymbol && (
+      {showCurrencySymbol && (
         <span
           className={`text-[0.72em] font-sans font-normal text-zinc-400 ml-1.5 select-none ${currencySymbolClassName}`}
           aria-hidden="true"

@@ -43,6 +43,15 @@ finledger:
   webhook:
     api-key: ${WEBHOOK_API_KEY:finledger_secret_webhook_key_2026}
     signature-secret: ${WEBHOOK_SIGNATURE_SECRET:finledger_hmac_secret_2026}
+  frontend:
+    base-url: ${FRONTEND_BASE_URL:https://finledger-vn.vercel.app}
+  gmail:
+    client-id: ${GOOGLE_CLIENT_ID:}
+    client-secret: ${GOOGLE_CLIENT_SECRET:}
+    redirect-uri: ${GOOGLE_REDIRECT_URI:https://finledger-backend-production.up.railway.app/api/v1/ingestion/gmail/callback}
+    token-encryption-key: ${GMAIL_TOKEN_ENCRYPTION_KEY:}
+    poll-enabled: ${GMAIL_POLL_ENABLED:true}
+    poll-interval-ms: ${GMAIL_POLL_INTERVAL_MS:120000}
 
 ocr:
   worker:

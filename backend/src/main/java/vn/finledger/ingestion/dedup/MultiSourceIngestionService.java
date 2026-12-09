@@ -6,10 +6,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import vn.finledger.ingestion.domain.BankAccountMapping;
+import vn.finledger.ingestion.dto.ConnectFinancialSourceRequest;
 import vn.finledger.ingestion.parsers.FinancialMessageParserPlugin;
 import vn.finledger.ingestion.parsers.IngestionChannel;
 import vn.finledger.ingestion.parsers.ParsedBalanceEvent;
 import vn.finledger.ingestion.repository.BankAccountMappingRepository;
+import vn.finledger.ingestion.service.ConnectedSourceService;
 
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
@@ -32,6 +34,7 @@ public class MultiSourceIngestionService {
 
     private final List<FinancialMessageParserPlugin> parserPlugins;
     private final BankAccountMappingRepository mappingRepository;
+    private final ConnectedSourceService connectedSourceService;
     private final MultiSourceTransactionalProcessor transactionalProcessor;
     private final StringRedisTemplate redisTemplate;
 
@@ -115,14 +118,48 @@ public class MultiSourceIngestionService {
     }
 
     /**
-     * Public entry point for authenticated UI flows (Quick Paste & Statement Import)
-     * that have already resolved user ownership and parsed events, preserving Redis spin locks.
+     * Ingests a VCB or MoMo alert email fetched automatically via Gmail OAuth.
+     * Auto-provisions the user's ledger wallet/mapping on first email if not yet configured.
      */
-    public MultiSourceIngestionResult ingestParsedEventForMapping(
-            BankAccountMapping targetMapping,
-            ParsedBalanceEvent parsed,
-            String rawMessage) {
-        return executeLockedIngestion(targetMapping, parsed, rawMessage);
+    public Optional<MultiSourceIngestionResult> ingestGmailAlertForUser(
+            UUID userId,
+            String senderHint,
+            String subject,
+            String rawBody,
+            Instant receivedAt) {
+        if (rawBody == null || rawBody.isBlank()) {
+            return Optional.empty();
+        }
+        Optional<ParsedBalanceEvent> parsedOpt = tryParseWithPlugins(
+                senderHint,
+                subject,
+                rawBody,
+                IngestionChannel.EMAIL,
+                receivedAt
+        );
+        if (parsedOpt.isEmpty()) {
+            return Optional.empty();
+        }
+
+        ParsedBalanceEvent parsed = parsedOpt.get();
+        String provider = parsed.providerCode().toUpperCase(Locale.ROOT);
+        String identifier = firstNonBlank(parsed.accountIdentifier(), provider + "-GMAIL");
+
+        BankAccountMapping targetMapping = mappingRepository
+                .findByUserIdAndProviderCodeAndAccountIdentifier(userId, provider, identifier)
+                .or(() -> mappingRepository.findFirstByUserIdAndProviderCodeOrderByCreatedAtAsc(userId, provider))
+                .orElseGet(() -> {
+                    connectedSourceService.connectSource(userId, ConnectFinancialSourceRequest.builder()
+                            .providerCode(provider)
+                            .accountIdentifier(identifier)
+                            .build());
+                    return mappingRepository
+                            .findByUserIdAndProviderCodeAndAccountIdentifier(userId, provider, identifier)
+                            .or(() -> mappingRepository.findFirstByUserIdAndProviderCodeOrderByCreatedAtAsc(userId, provider))
+                            .orElseThrow(() -> new IllegalStateException("Không thể tự tạo liên kết ví cho " + provider));
+                });
+
+        return Optional.of(executeLockedIngestion(targetMapping, parsed, rawBody));
     }
 
     private MultiSourceIngestionResult executeLockedIngestion(
@@ -158,16 +195,26 @@ public class MultiSourceIngestionService {
             throw new IllegalArgumentException("Nội dung thông báo biến động số dư không được để trống.");
         }
 
+        return tryParseWithPlugins(senderHint, subject, rawMessage, channel, receivedAt)
+                .orElseThrow(() -> new IllegalArgumentException("Không nhận diện được định dạng thông báo Vietcombank hoặc MoMo."));
+    }
+
+    private Optional<ParsedBalanceEvent> tryParseWithPlugins(
+            String senderHint,
+            String subject,
+            String rawMessage,
+            IngestionChannel channel,
+            Instant receivedAt) {
+
         for (FinancialMessageParserPlugin plugin : parserPlugins) {
             if (plugin.supports(senderHint, subject, rawMessage, channel)) {
                 Optional<ParsedBalanceEvent> parsedOpt = plugin.parse(senderHint, subject, rawMessage, channel, receivedAt);
                 if (parsedOpt.isPresent()) {
-                    return parsedOpt.get();
+                    return parsedOpt;
                 }
             }
         }
-
-        throw new IllegalArgumentException("Không nhận diện được định dạng thông báo Vietcombank hoặc MoMo.");
+        return Optional.empty();
     }
 
     private BankAccountMapping resolveTargetMappingForUserMappings(

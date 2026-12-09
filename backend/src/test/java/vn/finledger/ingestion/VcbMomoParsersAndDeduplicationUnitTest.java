@@ -23,7 +23,6 @@ import vn.finledger.ingestion.repository.IngestionFingerprintRepository;
 import vn.finledger.ingestion.service.CategorizationResult;
 import vn.finledger.ingestion.service.ConnectedSourceService;
 import vn.finledger.ingestion.service.LocalTrainableCategorizer;
-import vn.finledger.ingestion.service.QuickBankImportService;
 import vn.finledger.ledger.domain.Account;
 import vn.finledger.ledger.domain.AccountType;
 import vn.finledger.ledger.dto.JournalEntryResponse;
@@ -180,6 +179,7 @@ class VcbMomoParsersAndDeduplicationUnitTest {
     @DisplayName("MultiSourceIngestionService rejects missing or invalid X-Bridge-Token with UnauthorizedBridgeException")
     void testUnauthorizedBridgeTokenRejected() {
         BankAccountMappingRepository mappingRepo = mock(BankAccountMappingRepository.class);
+        ConnectedSourceService connectedSourceService = mock(ConnectedSourceService.class);
         MultiSourceTransactionalProcessor processor = mock(MultiSourceTransactionalProcessor.class);
         StringRedisTemplate redis = mock(StringRedisTemplate.class);
         when(mappingRepo.findByWebhookSecretToken("wrong_token")).thenReturn(Collections.emptyList());
@@ -187,6 +187,7 @@ class VcbMomoParsersAndDeduplicationUnitTest {
         MultiSourceIngestionService service = new MultiSourceIngestionService(
                 List.of(vcbPlugin, momoPlugin),
                 mappingRepo,
+                connectedSourceService,
                 processor,
                 redis
         );
@@ -459,10 +460,8 @@ class VcbMomoParsersAndDeduplicationUnitTest {
         // Controller HTTP 401 and 200 verification
         MultiSourceIngestionService ingestionService = mock(MultiSourceIngestionService.class);
         ConnectedSourceService sourceService = mock(ConnectedSourceService.class);
-        QuickBankImportService quickImportService = mock(QuickBankImportService.class);
         CurrentUserProvider currentUserProvider = mock(CurrentUserProvider.class);
-        VcbMomoIngestionController controller = new VcbMomoIngestionController(
-                ingestionService, sourceService, quickImportService, currentUserProvider);
+        VcbMomoIngestionController controller = new VcbMomoIngestionController(ingestionService, sourceService, currentUserProvider);
 
         when(ingestionService.ingestMobileBridgeAlert(isNull(), any(), any(), any(), any()))
                 .thenThrow(new UnauthorizedBridgeException("Missing token"));
