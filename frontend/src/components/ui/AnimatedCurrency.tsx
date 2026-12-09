@@ -7,6 +7,7 @@ interface AnimatedCurrencyProps {
   prefix?: string;
   showSign?: boolean; // '+' for positive, '-' for negative
   showCurrencySymbol?: boolean;
+  hideSymbol?: boolean;
   className?: string;
   currencySymbolClassName?: string;
 }
@@ -17,14 +18,16 @@ export function AnimatedCurrency({
   prefix = '',
   showSign = false,
   showCurrencySymbol = true,
+  hideSymbol = false,
   className = '',
   currencySymbolClassName = '',
 }: AnimatedCurrencyProps) {
+  const renderSymbol = showCurrencySymbol && !hideSymbol;
   if (hideBalance) {
     return (
       <span className={`inline-flex items-center mono-num font-mono tabular-nums tracking-tight ${className}`}>
         <span>••••••</span>
-        {showCurrencySymbol && (
+        {renderSymbol && (
           <span className={`text-[0.72em] font-sans font-normal text-zinc-400 ml-1 select-none ${currencySymbolClassName}`}>
             ₫
           </span>
@@ -38,7 +41,7 @@ export function AnimatedCurrency({
       value={value}
       prefix={prefix}
       showSign={showSign}
-      showCurrencySymbol={showCurrencySymbol}
+      showCurrencySymbol={renderSymbol}
       className={className}
       currencySymbolClassName={currencySymbolClassName}
     />

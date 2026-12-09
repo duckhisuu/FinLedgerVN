@@ -919,6 +919,40 @@ export interface SyncedEventLog {
   createdAt: string;
 }
 
+export interface QuickImportItemResult {
+  status: string;
+  providerCode: 'VCB' | 'MOMO' | string | null;
+  transferDirection: 'IN' | 'OUT' | null;
+  amount: number | null;
+  runningBalanceAfterTx: number | null;
+  description: string | null;
+  referenceCode: string | null;
+  occurredAt: string | null;
+  linkedBankTransfer: boolean;
+  targetCategoryName: string | null;
+  journalEntryId: string | null;
+  sourcesMerged: string | null;
+  rawExcerpt: string | null;
+  message: string | null;
+}
+
+export interface QuickImportSummary {
+  previewOnly: boolean;
+  sourceChannel: 'QUICK_PASTE' | 'STATEMENT' | string;
+  detectedProvider: string;
+  totalRows: number;
+  readyCount: number;
+  processedCount: number;
+  duplicateCount: number;
+  internalTransferCount: number;
+  unparsedCount: number;
+  errorCount: number;
+  totalInAmount: number;
+  totalOutAmount: number;
+  autoCreatedSources: string[];
+  items: QuickImportItemResult[];
+}
+
 export interface GmailSyncStatus {
   oauthConfigured: boolean;
   connected: boolean;
@@ -1031,4 +1065,83 @@ export const ingestionApi = {
     fetchJson<void>('/api/v1/ingestion/gmail', {
       method: 'DELETE',
     }),
+
+  quickPaste: async (payload: {
+    rawText: string;
+    providerHint?: 'AUTO' | 'VCB' | 'MOMO';
+    previewOnly?: boolean;
+    autoCreateSource?: boolean;
+  }): Promise<QuickImportSummary> => {
+    const res = await fetchJson<any>('/api/v1/ingestion/quick-paste', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return normalizeQuickImportSummary(res);
+  },
+
+  importStatement: async (
+    file: File,
+    options?: {
+      providerCode?: 'AUTO' | 'VCB' | 'MOMO';
+      previewOnly?: boolean;
+      autoCreateSource?: boolean;
+    }
+  ): Promise<QuickImportSummary> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const params = new URLSearchParams();
+    params.set('providerCode', options?.providerCode || 'AUTO');
+    params.set('previewOnly', String(options?.previewOnly ?? true));
+    params.set('autoCreateSource', String(options?.autoCreateSource ?? true));
+
+    const token = getStoredToken();
+    const res = await fetch(resolveApiUrl(`/api/v1/ingestion/import-statement?${params.toString()}`), {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: formData,
+    });
+    const text = await res.text();
+    const data = text ? JSON.parse(text) : {};
+    if (!res.ok) {
+      throw new Error(data.message || `Không thể đọc file sao kê (${res.status}).`);
+    }
+    return normalizeQuickImportSummary(data);
+  },
 };
+
+function normalizeQuickImportSummary(raw: any): QuickImportSummary {
+  return {
+    previewOnly: !!raw?.previewOnly,
+    sourceChannel: raw?.sourceChannel || 'QUICK_PASTE',
+    detectedProvider: raw?.detectedProvider || 'AUTO',
+    totalRows: Number(raw?.totalRows || 0),
+    readyCount: Number(raw?.readyCount || 0),
+    processedCount: Number(raw?.processedCount || 0),
+    duplicateCount: Number(raw?.duplicateCount || 0),
+    internalTransferCount: Number(raw?.internalTransferCount || 0),
+    unparsedCount: Number(raw?.unparsedCount || 0),
+    errorCount: Number(raw?.errorCount || 0),
+    totalInAmount: num(raw?.totalInAmount),
+    totalOutAmount: num(raw?.totalOutAmount),
+    autoCreatedSources: Array.isArray(raw?.autoCreatedSources) ? raw.autoCreatedSources : [],
+    items: (raw?.items || []).map((it: any) => ({
+      status: it.status || 'READY',
+      providerCode: it.providerCode || null,
+      transferDirection: it.transferDirection === 'IN' ? 'IN' : it.transferDirection === 'OUT' ? 'OUT' : null,
+      amount: it.amount !== null && it.amount !== undefined ? num(it.amount) : null,
+      runningBalanceAfterTx:
+        it.runningBalanceAfterTx !== null && it.runningBalanceAfterTx !== undefined
+          ? num(it.runningBalanceAfterTx)
+          : null,
+      description: it.description || null,
+      referenceCode: it.referenceCode || null,
+      occurredAt: it.occurredAt || null,
+      linkedBankTransfer: !!it.linkedBankTransfer,
+      targetCategoryName: it.targetCategoryName || null,
+      journalEntryId: it.journalEntryId || null,
+      sourcesMerged: it.sourcesMerged || null,
+      rawExcerpt: it.rawExcerpt || null,
+      message: it.message || null,
+    })),
+  };
+}

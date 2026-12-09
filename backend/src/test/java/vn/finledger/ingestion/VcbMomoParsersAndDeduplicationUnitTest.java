@@ -23,6 +23,7 @@ import vn.finledger.ingestion.repository.IngestionFingerprintRepository;
 import vn.finledger.ingestion.service.CategorizationResult;
 import vn.finledger.ingestion.service.ConnectedSourceService;
 import vn.finledger.ingestion.service.LocalTrainableCategorizer;
+import vn.finledger.ingestion.service.QuickBankImportService;
 import vn.finledger.ledger.domain.Account;
 import vn.finledger.ledger.domain.AccountType;
 import vn.finledger.ledger.dto.JournalEntryResponse;
@@ -460,8 +461,9 @@ class VcbMomoParsersAndDeduplicationUnitTest {
         // Controller HTTP 401 and 200 verification
         MultiSourceIngestionService ingestionService = mock(MultiSourceIngestionService.class);
         ConnectedSourceService sourceService = mock(ConnectedSourceService.class);
+        QuickBankImportService quickImportService = mock(QuickBankImportService.class);
         CurrentUserProvider currentUserProvider = mock(CurrentUserProvider.class);
-        VcbMomoIngestionController controller = new VcbMomoIngestionController(ingestionService, sourceService, currentUserProvider);
+        VcbMomoIngestionController controller = new VcbMomoIngestionController(ingestionService, sourceService, quickImportService, currentUserProvider);
 
         when(ingestionService.ingestMobileBridgeAlert(isNull(), any(), any(), any(), any()))
                 .thenThrow(new UnauthorizedBridgeException("Missing token"));

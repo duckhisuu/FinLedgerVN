@@ -118,6 +118,17 @@ public class MultiSourceIngestionService {
     }
 
     /**
+     * Public entry point for authenticated UI flows (Quick Paste & Statement Import)
+     * that have already resolved user ownership and parsed events, preserving Redis spin locks.
+     */
+    public MultiSourceIngestionResult ingestParsedEventForMapping(
+            BankAccountMapping targetMapping,
+            ParsedBalanceEvent parsed,
+            String rawMessage) {
+        return executeLockedIngestion(targetMapping, parsed, rawMessage);
+    }
+
+    /**
      * Ingests a VCB or MoMo alert email fetched automatically via Gmail OAuth.
      * Auto-provisions the user's ledger wallet/mapping on first email if not yet configured.
      */
