@@ -34,7 +34,7 @@ services:
         fromService:
           type: web
           name: finledger-ocr-worker
-          property: host
+          envVarKey: RENDER_EXTERNAL_URL
       - key: DATABASE_URL
         sync: false
       - key: REDIS_URL

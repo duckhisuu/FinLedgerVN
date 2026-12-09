@@ -443,4 +443,21 @@ public class SpatialReceiptOcrParserTest {
         assertThat(parsed.getCalculatedSumAmount()).isEqualByComparingTo(new BigDecimal("200000"));
         assertThat(parsed.getDetectedTotalAmount()).isEqualByComparingTo(new BigDecimal("200000"));
     }
+
+    @Test
+    @DisplayName("Test 6 - PaddleOcrRestClient normalizes Render bare slug, host, full URL, and local defaults cleanly")
+    void testNormalizeOcrWorkerUrl() {
+        assertThat(PaddleOcrRestClient.normalizeOcrWorkerUrl("finledger-ocr-worker"))
+                .isEqualTo("https://finledger-ocr-worker.onrender.com");
+        assertThat(PaddleOcrRestClient.normalizeOcrWorkerUrl("finledger-ocr-worker.onrender.com/"))
+                .isEqualTo("https://finledger-ocr-worker.onrender.com");
+        assertThat(PaddleOcrRestClient.normalizeOcrWorkerUrl("https://finledger-ocr-worker.onrender.com/"))
+                .isEqualTo("https://finledger-ocr-worker.onrender.com");
+        assertThat(PaddleOcrRestClient.normalizeOcrWorkerUrl("http://ocr-worker:8081/"))
+                .isEqualTo("http://ocr-worker:8081");
+        assertThat(PaddleOcrRestClient.normalizeOcrWorkerUrl(""))
+                .isEqualTo("http://localhost:8081");
+        assertThat(PaddleOcrRestClient.normalizeOcrWorkerUrl(null))
+                .isEqualTo("http://localhost:8081");
+    }
 }
