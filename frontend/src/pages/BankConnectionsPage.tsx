@@ -8,19 +8,25 @@ import {
   ArrowUpRight,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  ClipboardPaste,
   Copy,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   KeyRound,
   Landmark,
-  Link2,
   Loader2,
   RefreshCw,
   ShieldCheck,
   Smartphone,
+  Sparkles,
+  Upload,
 } from 'lucide-react';
 import {
   ConnectedSourceTelemetry,
+  QuickImportSummary,
   SyncedEventLog,
   Wallet,
   financeApi,
@@ -32,6 +38,21 @@ import { AnimatedCurrency } from '../components/ui/AnimatedCurrency';
 
 const formatVndPlain = (val: number) =>
   new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(Math.round(val));
+
+const CHANNEL_LABEL_VI: Record<string, string> = {
+  QUICK_PASTE: 'Dán nhanh',
+  STATEMENT: 'Sao kê',
+  STATEMENT_IMPORT: 'Sao kê',
+  MOBILE_PUSH: 'Điện thoại',
+  MOBILE_NOTIFICATION: 'Điện thoại',
+  EMAIL: 'Email',
+  WEBHOOK: 'Tự động',
+};
+
+function formatChannelBadge(rawChannel: string): string {
+  const key = rawChannel.trim().toUpperCase();
+  return CHANNEL_LABEL_VI[key] || rawChannel;
+}
 
 export function BankConnectionsPage() {
   const { hideBalance, dataVersion, triggerDataRefresh } = useAuth();
@@ -51,12 +72,30 @@ export function BankConnectionsPage() {
   const [savingSource, setSavingSource] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
 
-  // Bridge credentials & setup tabs
+  // Sync Hub Tabs: PASTE (default, 5s) | STATEMENT (Excel/CSV) | AUTO (Phone 1-time)
+  const [syncTab, setSyncTab] = useState<'PASTE' | 'STATEMENT' | 'AUTO'>('PASTE');
+
+  // Quick-Paste states
+  const [pasteProvider, setPasteProvider] = useState<'AUTO' | 'VCB' | 'MOMO'>('AUTO');
+  const [pasteText, setPasteText] = useState('');
+  const [pasteLoading, setPasteLoading] = useState(false);
+  const [pasteError, setPasteError] = useState<string | null>(null);
+  const [pasteResult, setPasteResult] = useState<QuickImportSummary | null>(null);
+
+  // Statement Import states
+  const [stmtProvider, setStmtProvider] = useState<'AUTO' | 'VCB' | 'MOMO'>('AUTO');
+  const [stmtFile, setStmtFile] = useState<File | null>(null);
+  const [stmtLoading, setStmtLoading] = useState(false);
+  const [stmtError, setStmtError] = useState<string | null>(null);
+  const [stmtResult, setStmtResult] = useState<QuickImportSummary | null>(null);
+
+  // Auto mobile/email setup + collapsible advanced panel
+  const [guideTab, setGuideTab] = useState<'IOS' | 'ANDROID' | 'EMAIL'>('IOS');
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [showToken, setShowToken] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [rotatingToken, setRotatingToken] = useState(false);
   const [tokenError, setTokenError] = useState<string | null>(null);
-  const [guideTab, setGuideTab] = useState<'IOS' | 'ANDROID' | 'EMAIL'>('IOS');
 
   const loadAll = async (silent = false) => {
     if (!silent) setLoading(true);
@@ -153,15 +192,81 @@ export function BankConnectionsPage() {
       setSources(updated);
       setShowToken(true);
     } catch (err: any) {
-      setTokenError(err.message || 'Không thể xoay vòng Bridge Token.');
+      setTokenError(err.message || 'Không thể cấp lại mã kết nối.');
     } finally {
       setRotatingToken(false);
     }
   };
 
+  const handleQuickPaste = async (previewOnly: boolean) => {
+    if (!pasteText.trim()) {
+      setPasteError('Vui lòng dán ít nhất 1 tin nhắn biến động VCB hoặc MoMo.');
+      return;
+    }
+    setPasteLoading(true);
+    setPasteError(null);
+    try {
+      const summary = await ingestionApi.quickPaste({
+        rawText: pasteText,
+        providerHint: pasteProvider,
+        previewOnly,
+        autoCreateSource: true,
+      });
+      setPasteResult(summary);
+      if (!previewOnly && (summary.processedCount > 0 || summary.internalTransferCount > 0)) {
+        await loadAll(true);
+        triggerDataRefresh();
+      }
+    } catch (err: any) {
+      setPasteError(err.message || 'Không thể phân tích nội dung đã dán.');
+    } finally {
+      setPasteLoading(false);
+    }
+  };
+
+  const handleStatementSelect = async (file: File | null) => {
+    if (!file) return;
+    setStmtFile(file);
+    setStmtError(null);
+    setStmtResult(null);
+    setStmtLoading(true);
+    try {
+      const preview = await ingestionApi.importStatement(file, {
+        providerCode: stmtProvider,
+        previewOnly: true,
+        autoCreateSource: true,
+      });
+      setStmtResult(preview);
+    } catch (err: any) {
+      setStmtError(err.message || 'Không thể đọc file sao kê.');
+    } finally {
+      setStmtLoading(false);
+    }
+  };
+
+  const handleStatementCommit = async () => {
+    if (!stmtFile) return;
+    setStmtLoading(true);
+    setStmtError(null);
+    try {
+      const committed = await ingestionApi.importStatement(stmtFile, {
+        providerCode: stmtProvider,
+        previewOnly: false,
+        autoCreateSource: true,
+      });
+      setStmtResult(committed);
+      await loadAll(true);
+      triggerDataRefresh();
+    } catch (err: any) {
+      setStmtError(err.message || 'Lỗi khi nhập sao kê vào Sổ cái.');
+    } finally {
+      setStmtLoading(false);
+    }
+  };
+
   return (
     <div className="space-y-6 pb-8">
-      {/* Editorial Fintech Header (Left-aligned per VitalCare Rules) */}
+      {/* Header */}
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
@@ -172,14 +277,14 @@ export function BankConnectionsPage() {
           <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/[0.08] mb-2.5">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
             <span className="font-mono text-[10px] tracking-wider uppercase text-zinc-300">
-              SYS.INGEST // MULTI-SOURCE BRIDGE v1.0
+              ĐỒNG BỘ TÀI KHOẢN • VCB &amp; MOMO
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#F8FAFC]">
             Kết nối Ngân hàng &amp; Ví điện tử
           </h1>
           <p className="text-xs sm:text-sm text-[#94A3B8] mt-1 max-w-2xl">
-            Liên kết tài khoản Vietcombank và Ví MoMo của bạn để tự động ghi nhận biến động số dư qua thông báo đẩy, SMS hoặc Email, chống ghi nhận trùng lặp và tự động đối soát số dư.
+            Dán tin nhắn biến động trong 5 giây, tải file sao kê Excel/CSV cuối tháng, hoặc bật tự động đồng bộ từ điện thoại.
           </p>
         </div>
 
@@ -190,11 +295,11 @@ export function BankConnectionsPage() {
           className="px-3.5 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium text-slate-200 flex items-center gap-2 transition-colors cursor-pointer"
         >
           <RefreshCw className={`w-3.5 h-3.5 text-emerald-400 ${refreshing ? 'animate-spin' : ''}`} />
-          <span>Làm mới đối soát</span>
+          <span>Làm mới số dư</span>
         </button>
       </motion.div>
 
-      {/* Row 1: Connected Telemetry Cards (VCB Emerald & MoMo Rose) */}
+      {/* Row 1: Connected Wallet Telemetry Cards */}
       {loading ? (
         <div className="py-16 flex justify-center">
           <Loader2 className="w-6 h-6 animate-spin text-emerald-400" />
@@ -204,7 +309,7 @@ export function BankConnectionsPage() {
           <SourceTelemetryCard
             providerCode="VCB"
             title="Vietcombank Digibank"
-            subtitle="OTT Push · SMS Banking · Email Alert"
+            subtitle="Tin nhắn SMS · Thông báo App · Sao kê Excel/CSV"
             accent="emerald"
             icon={<Landmark className="w-5 h-5 text-emerald-400" />}
             source={vcbSource}
@@ -214,7 +319,7 @@ export function BankConnectionsPage() {
           <SourceTelemetryCard
             providerCode="MOMO"
             title="Ví điện tử MoMo"
-            subtitle="App Notification · Email Biên lai"
+            subtitle="Thông báo Ví · Biên lai Email · Lịch sử giao dịch"
             accent="rose"
             icon={<Smartphone className="w-5 h-5 text-pink-400" />}
             source={momoSource}
@@ -224,153 +329,417 @@ export function BankConnectionsPage() {
         </div>
       )}
 
-      {/* Row 2: Bridge Setup Credentials + Live Synced Events Feed */}
+      {/* Row 2: 7-Col Everyday Sync Hub + 5-Col Recent Activity Stream */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Left 5 cols: Bridge Setup & Credentials */}
+        {/* Left 7 cols: Practical 3-Mode Sync Hub */}
         <motion.div
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.4, delay: 0.08 }}
-          className="lg:col-span-5 bento-card p-5 sm:p-6 flex flex-col justify-between gap-5"
+          className="lg:col-span-7 bento-card p-5 sm:p-6 flex flex-col justify-between gap-5"
         >
           <div className="space-y-4">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center">
-                  <Link2 className="w-4 h-4 text-cyan-400" />
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center">
+                  <Sparkles className="w-4 h-4 text-emerald-400" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-semibold text-[#F8FAFC]">Cấu hình Bridge trên thiết bị</h2>
-                  <p className="text-[11px] text-[#94A3B8]">Thiết lập chuyển tiếp thông báo thật trong 30 giây</p>
+                  <h2 className="text-sm font-semibold text-[#F8FAFC]">
+                    Đồng bộ giao dịch nhanh
+                  </h2>
+                  <p className="text-[11px] text-[#94A3B8]">
+                    Chọn cách tiện nhất với bạn — tự động nhận diện thu chi &amp; chống ghi trùng
+                  </p>
                 </div>
               </div>
-              <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                TOKEN AUTH
-              </span>
             </div>
 
-            <div className="space-y-2.5">
-              <CopyableField
-                label="Mobile Bridge Endpoint (iOS / Android)"
-                value={mobileBridgeUrl}
-                copyKey="mobile-url"
-                copiedKey={copiedKey}
-                onCopy={copyValue}
-              />
-              <CopyableField
-                label="Inbound Email Webhook"
-                value={inboundEmailUrl}
-                copyKey="email-url"
-                copiedKey={copiedKey}
-                onCopy={copyValue}
-              />
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-[#090B10]/80 border border-white/[0.07] space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-slate-300 flex items-center gap-1.5">
-                  <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>
-                    Header <code className="font-mono text-emerald-300">X-Bridge-Token</code>
-                  </span>
+            {/* 3 Pragmatic Mode Tabs */}
+            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[#090B10]/90 border border-white/[0.07]">
+              <button
+                type="button"
+                onClick={() => setSyncTab('PASTE')}
+                className={`py-2 px-2 rounded-xl text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  syncTab === 'PASTE'
+                    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
+                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                }`}
+              >
+                <ClipboardPaste className="w-3.5 h-3.5 shrink-0" />
+                <span>Dán tin nhắn</span>
+                <span className="hidden md:inline font-mono text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300">
+                  5s
                 </span>
-                <div className="flex items-center gap-1.5">
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSyncTab('STATEMENT')}
+                className={`py-2 px-2 rounded-xl text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  syncTab === 'STATEMENT'
+                    ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/35'
+                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                }`}
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+                <span>Nhập sao kê</span>
+                <span className="hidden md:inline font-mono text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300">
+                  Excel/CSV
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSyncTab('AUTO')}
+                className={`py-2 px-2 rounded-xl text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  syncTab === 'AUTO'
+                    ? 'bg-white/[0.1] text-white border border-white/[0.15]'
+                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                }`}
+              >
+                <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                <span>Tự động 1 chạm</span>
+              </button>
+            </div>
+
+            {/* TAB 1: QUICK PASTE */}
+            {syncTab === 'PASTE' && (
+              <div className="space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-slate-400">Nguồn tin nhắn:</span>
+                  <ProviderSelector value={pasteProvider} onChange={setPasteProvider} />
+                </div>
+
+                <textarea
+                  rows={5}
+                  value={pasteText}
+                  onChange={(e) => {
+                    setPasteText(e.target.value);
+                    if (pasteError) setPasteError(null);
+                  }}
+                  placeholder={
+                    'Copy nguyên văn 1 hoặc nhiều tin nhắn biến động số dư từ Vietcombank / MoMo rồi dán vào đây...\nVí dụ: Số dư TK VCB ... thay đổi -55,000 VND ... hoặc Bạn vừa thanh toán 45.000đ cho ...'
+                  }
+                  className="w-full rounded-xl bg-[#090B10]/90 border border-white/[0.1] px-3.5 py-3 text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500/50 leading-relaxed resize-y"
+                />
+
+                {pasteError && (
+                  <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
+                    {pasteError}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"
-                    onClick={() => setShowToken((v) => !v)}
-                    className="p-1 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] cursor-pointer"
-                    title={showToken ? 'Ẩn token' : 'Hiện token'}
+                    onClick={() => handleQuickPaste(true)}
+                    disabled={pasteLoading || !pasteText.trim()}
+                    className="px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-slate-200 disabled:opacity-40 flex items-center gap-1.5 cursor-pointer"
                   >
-                    {showToken ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    {pasteLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Kiểm tra trước</span>
                   </button>
+
                   <button
                     type="button"
-                    onClick={handleRotateToken}
-                    disabled={!activeBridgeToken || rotatingToken}
-                    className="text-[11px] px-2 py-0.5 rounded-md bg-white/[0.05] hover:bg-white/[0.1] text-slate-300 disabled:opacity-40 cursor-pointer"
+                    onClick={() => handleQuickPaste(false)}
+                    disabled={pasteLoading || !pasteText.trim()}
+                    className="px-4 py-2 rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-600 hover:brightness-110 text-slate-950 text-xs font-bold disabled:opacity-40 flex items-center gap-1.5 cursor-pointer"
                   >
-                    {rotatingToken ? '...' : 'Cấp lại token'}
+                    {pasteLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Ghi vào Sổ cái</span>
                   </button>
                 </div>
+
+                {pasteResult && <ImportSummaryBox summary={pasteResult} />}
               </div>
-              {tokenError && <p className="text-[11px] text-rose-400">{tokenError}</p>}
-              <div className="flex items-center justify-between gap-2">
-                <code className="font-mono text-xs text-slate-100 truncate">
-                  {activeBridgeToken
-                    ? showToken
-                      ? activeBridgeToken
-                      : `${activeBridgeToken.slice(0, 8)}••••••••••••••••${activeBridgeToken.slice(-4)}`
-                    : 'Liên kết VCB hoặc MoMo để nhận Token bảo mật'}
-                </code>
-                {activeBridgeToken && (
+            )}
+
+            {/* TAB 2: BANK STATEMENT EXCEL / CSV IMPORT */}
+            {syncTab === 'STATEMENT' && (
+              <div className="space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-slate-400">Định dạng nguồn sao kê:</span>
+                  <ProviderSelector value={stmtProvider} onChange={setStmtProvider} />
+                </div>
+
+                <label className="flex flex-col items-center justify-center border-2 border-dashed border-white/15 hover:border-cyan-400/50 rounded-2xl p-6 cursor-pointer bg-[#090B10]/70 transition-colors text-center">
+                  {stmtLoading ? (
+                    <div className="flex flex-col items-center gap-2 text-cyan-400">
+                      <Loader2 className="w-7 h-7 animate-spin" />
+                      <span className="text-xs font-medium">Đang phân tích file sao kê...</span>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="w-11 h-11 rounded-full bg-cyan-500/15 text-cyan-400 flex items-center justify-center mb-2">
+                        <Upload className="w-5 h-5" />
+                      </div>
+                      <span className="text-sm font-semibold text-slate-200">
+                        {stmtFile ? stmtFile.name : 'Chọn hoặc kéo thả file sao kê (.xlsx / .csv)'}
+                      </span>
+                      <span className="text-xs text-slate-400 mt-1 max-w-md">
+                        Xuất lịch sử giao dịch từ VCB Digibank hoặc MoMo rồi tải lên — hệ thống tự bỏ qua các dòng đã ghi trước đó.
+                      </span>
+                    </>
+                  )}
+                  <input
+                    type="file"
+                    accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    disabled={stmtLoading}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] || null;
+                      handleStatementSelect(f);
+                      e.target.value = '';
+                    }}
+                    className="hidden"
+                  />
+                </label>
+
+                {stmtError && (
+                  <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
+                    {stmtError}
+                  </div>
+                )}
+
+                {stmtResult && (
+                  <div className="space-y-3">
+                    <ImportSummaryBox summary={stmtResult} />
+                    {stmtResult.previewOnly && stmtResult.readyCount > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <label className="px-3 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-xs font-medium text-slate-300 cursor-pointer">
+                          <span>Chọn file khác</span>
+                          <input
+                            type="file"
+                            accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                            disabled={stmtLoading}
+                            onChange={(e) => {
+                              const f = e.target.files?.[0] || null;
+                              handleStatementSelect(f);
+                              e.target.value = '';
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={handleStatementCommit}
+                          disabled={stmtLoading}
+                          className="px-4 py-2 rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-600 hover:brightness-110 text-slate-950 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          {stmtLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                          <span>Nhập {stmtResult.readyCount} giao dịch vào Sổ cái</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 3: FRIENDLY 3-STEP AUTO SYNC GUIDE + COLLAPSIBLE ADVANCED PANEL */}
+            {syncTab === 'AUTO' && (
+              <div className="space-y-4">
+                <div className="flex items-center gap-1 p-1 rounded-xl bg-[#090B10]/90 border border-white/[0.07]">
+                  {(['IOS', 'ANDROID', 'EMAIL'] as const).map((tab) => (
+                    <button
+                      key={tab}
+                      type="button"
+                      onClick={() => setGuideTab(tab)}
+                      className={`flex-1 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                        guideTab === tab
+                          ? 'bg-white/[0.1] text-white border border-white/[0.1]'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {tab === 'IOS' ? 'iPhone (Phím tắt)' : tab === 'ANDROID' ? 'Android' : 'Email tự động'}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Friendly 3-Step Visual Wizard */}
+                <div className="p-4 rounded-xl bg-[#090B10]/80 border border-white/[0.07] space-y-3 text-xs text-slate-300 leading-relaxed">
+                  {guideTab === 'IOS' && (
+                    <>
+                      <StepItem
+                        step={1}
+                        text={
+                          <>
+                            Trên iPhone, mở app <strong className="text-white">Phím tắt (Shortcuts)</strong> → chọn tab{' '}
+                            <strong className="text-white">Tự động hóa</strong> → bấm dấu <strong className="text-white">+</strong> chọn{' '}
+                            <strong className="text-white">Tin nhắn</strong>.
+                          </>
+                        }
+                      />
+                      <StepItem
+                        step={2}
+                        text={
+                          <>
+                            Ở mục <strong className="text-white">Tin nhắn chứa</strong> điền <strong className="text-emerald-300">VCB</strong> hoặc{' '}
+                            <strong className="text-pink-300">MoMo</strong>, chọn <strong className="text-white">Chạy ngay lập tức</strong>.
+                          </>
+                        }
+                      />
+                      <StepItem
+                        step={3}
+                        text={
+                          <>
+                            Thêm tác vụ gửi về FinLedger bằng <strong className="text-white">Địa chỉ nhận</strong> và{' '}
+                            <strong className="text-white">Mã kết nối</strong> ở mục Kỹ thuật bên dưới (chỉ cần cài đúng 1 lần).
+                          </>
+                        }
+                      />
+                    </>
+                  )}
+                  {guideTab === 'ANDROID' && (
+                    <>
+                      <StepItem
+                        step={1}
+                        text={
+                          <>
+                            Cài ứng dụng <strong className="text-white">MacroDroid</strong> hoặc <strong className="text-white">Notification Forwarder</strong> trên CH Play và cấp quyền đọc thông báo.
+                          </>
+                        }
+                      />
+                      <StepItem
+                        step={2}
+                        text={
+                          <>
+                            Chọn lọc thông báo từ ứng dụng <strong className="text-emerald-300">VCB Digibank</strong> và{' '}
+                            <strong className="text-pink-300">Ví MoMo</strong>.
+                          </>
+                        }
+                      />
+                      <StepItem
+                        step={3}
+                        text={
+                          <>
+                            Dán <strong className="text-white">Địa chỉ nhận</strong> &amp; <strong className="text-white">Mã kết nối</strong> ở bên dưới để tự động đồng bộ mỗi khi có giao dịch.
+                          </>
+                        }
+                      />
+                    </>
+                  )}
+                  {guideTab === 'EMAIL' && (
+                    <>
+                      <StepItem
+                        step={1}
+                        text={
+                          <>
+                            Tạo bộ lọc (Filter) trong Gmail với thư gửi từ <strong className="text-emerald-300">Vietcombank</strong> hoặc{' '}
+                            <strong className="text-pink-300">MoMo</strong>.
+                          </>
+                        }
+                      />
+                      <StepItem
+                        step={2}
+                        text="Chuyển tiếp tự động nội dung thư sang FinLedger qua Email Webhook hoặc dán nhanh ngay ở tab Dán tin nhắn."
+                      />
+                      <StepItem
+                        step={3}
+                        text="Nếu thông báo điện thoại và email về cùng 1 giao dịch trong vòng 5 phút, FinLedger tự gộp lại để không bị ghi 2 lần."
+                      />
+                    </>
+                  )}
+                </div>
+
+                {/* Simple Secret Code Card */}
+                <div className="p-3.5 rounded-xl bg-[#090B10]/85 border border-white/[0.08] flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-medium text-slate-300 flex items-center gap-1.5">
+                      <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Mã kết nối bảo mật của bạn</span>
+                    </p>
+                    <p className="font-mono text-xs text-slate-100 mt-1 truncate">
+                      {activeBridgeToken
+                        ? showToken
+                          ? activeBridgeToken
+                          : `${activeBridgeToken.slice(0, 8)}••••••••••••${activeBridgeToken.slice(-4)}`
+                        : 'Hãy bấm "+ Kết nối VCB" hoặc "+ Kết nối MOMO" ở trên để nhận mã.'}
+                    </p>
+                  </div>
+                  {activeBridgeToken && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setShowToken((v) => !v)}
+                        className="p-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-slate-300 cursor-pointer"
+                        title={showToken ? 'Ẩn mã' : 'Hiện mã'}
+                      >
+                        {showToken ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => copyValue('simple-token', activeBridgeToken)}
+                        className="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center gap-1 hover:bg-emerald-500/25 cursor-pointer"
+                      >
+                        {copiedKey === 'simple-token' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedKey === 'simple-token' ? 'Đã chép' : 'Sao chép'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Collapsible Technical Details Drawer */}
+                <div className="rounded-xl border border-white/[0.07] bg-[#090B10]/50 overflow-hidden">
                   <button
                     type="button"
-                    onClick={() => copyValue('token', activeBridgeToken)}
-                    className="shrink-0 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-medium flex items-center gap-1 hover:bg-emerald-500/25 cursor-pointer"
+                    onClick={() => setShowAdvanced((v) => !v)}
+                    className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-slate-400 hover:text-slate-200 hover:bg-white/[0.03] transition-colors cursor-pointer"
                   >
-                    {copiedKey === 'token' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                    <span>{copiedKey === 'token' ? 'Đã chép' : 'Copy'}</span>
+                    <span>Cấu hình nâng cao (Dành cho kỹ thuật)</span>
+                    {showAdvanced ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                   </button>
-                )}
-              </div>
-            </div>
 
-            <div className="space-y-2.5">
-              <div className="flex items-center gap-1 p-1 rounded-xl bg-white/[0.03] border border-white/[0.06]">
-                {(['IOS', 'ANDROID', 'EMAIL'] as const).map((tab) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setGuideTab(tab)}
-                    className={`flex-1 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
-                      guideTab === tab
-                        ? 'bg-white/[0.1] text-white border border-white/[0.1]'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {tab === 'IOS' ? 'iOS Shortcuts' : tab === 'ANDROID' ? 'Android Forwarder' : 'Email Filter'}
-                  </button>
-                ))}
+                  {showAdvanced && (
+                    <div className="p-3.5 pt-1 space-y-2.5 border-t border-white/[0.06]">
+                      <CopyableField
+                        label="Mobile Bridge Endpoint (POST JSON: { rawMessage })"
+                        value={mobileBridgeUrl}
+                        copyKey="mobile-url"
+                        copiedKey={copiedKey}
+                        onCopy={copyValue}
+                      />
+                      <CopyableField
+                        label="Inbound Email Webhook (POST JSON: { sender, subject, body })"
+                        value={inboundEmailUrl}
+                        copyKey="email-url"
+                        copiedKey={copiedKey}
+                        onCopy={copyValue}
+                      />
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="text-[11px] text-slate-400">
+                          Header xác thực: <code className="font-mono text-emerald-300">X-Bridge-Token</code>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleRotateToken}
+                          disabled={!activeBridgeToken || rotatingToken}
+                          className="text-[11px] px-2.5 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-slate-300 disabled:opacity-40 cursor-pointer"
+                        >
+                          {rotatingToken ? 'Đang cấp...' : 'Cấp lại mã bảo mật'}
+                        </button>
+                      </div>
+                      {tokenError && <p className="text-[11px] text-rose-400">{tokenError}</p>}
+                    </div>
+                  )}
+                </div>
               </div>
-
-              <div className="p-3.5 rounded-xl bg-[#090B10]/80 border border-white/[0.06] text-xs text-slate-300 space-y-2 leading-relaxed">
-                {guideTab === 'IOS' && (
-                  <>
-                    <p>1. Mở ứng dụng <strong className="text-white">Phím tắt (Shortcuts) → Tự động hóa → Tin nhắn</strong>.</p>
-                    <p>2. Chọn người gửi từ <code className="font-mono text-emerald-300">Vietcombank</code> hoặc <code className="font-mono text-pink-300">MoMo</code>, bật <strong className="text-white">Chạy ngay lập tức</strong>.</p>
-                    <p>3. Action <strong className="text-white">Lấy nội dung của URL</strong> (Method: <code className="font-mono">POST</code>), thêm header <code className="font-mono text-emerald-300">X-Bridge-Token</code> và JSON body <code className="font-mono">{'{"rawMessage": "..."}'}</code>.</p>
-                  </>
-                )}
-                {guideTab === 'ANDROID' && (
-                  <>
-                    <p>1. Cài <strong className="text-white">Notification Forwarder / MacroDroid</strong> cấp quyền đọc thông báo.</p>
-                    <p>2. Lọc ứng dụng <code className="font-mono text-emerald-300">com.VCB</code> &amp; <code className="font-mono text-pink-300">com.mservice.momotransfer</code>.</p>
-                    <p>3. Gửi HTTP POST Webhook tới endpoint trên kèm header <code className="font-mono text-emerald-300">X-Bridge-Token</code>.</p>
-                  </>
-                )}
-                {guideTab === 'EMAIL' && (
-                  <>
-                    <p>1. Thiết lập Google Apps Script hoặc Email Worker chuyển tiếp thư từ <code className="font-mono text-emerald-300">VCBDigibank@vietcombank.com.vn</code> hoặc biên lai MoMo.</p>
-                    <p>2. POST JSON <code className="font-mono">{'{"sender", "subject", "body"}'}</code> tới endpoint Inbound Email kèm <code className="font-mono text-emerald-300">X-Bridge-Token</code>.</p>
-                    <p>3. Hệ thống tự gộp kênh <code className="font-mono text-cyan-300">MOBILE_PUSH,EMAIL</code> nếu thông báo đã đến trong vòng 5 phút.</p>
-                  </>
-                )}
-              </div>
-            </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2 text-[11px] text-slate-400 pt-2 border-t border-white/[0.06]">
             <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>Số tài khoản và SĐT trong thông báo gốc được ẩn danh tự động trước khi lưu nhật ký kiểm toán.</span>
+            <span>Thông tin tài khoản &amp; SĐT trong nội dung gốc được tự động ẩn danh trước khi lưu nhật ký.</span>
           </div>
         </motion.div>
 
-        {/* Right 7 cols: Real Synced Ingestion Audit Stream */}
+        {/* Right 5 cols: Real Synced Ingestion Audit Stream */}
         <motion.div
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.4, delay: 0.14 }}
-          className="lg:col-span-7 bento-card p-5 sm:p-6 flex flex-col gap-4"
+          className="lg:col-span-5 bento-card p-5 sm:p-6 flex flex-col gap-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/[0.06]">
             <div className="flex items-center gap-2.5">
@@ -379,15 +748,15 @@ export function BankConnectionsPage() {
               </div>
               <div>
                 <h2 className="text-sm font-semibold text-[#F8FAFC]">
-                  Nhật ký Đồng bộ Thời gian thực
+                  Nhật ký đồng bộ gần đây
                 </h2>
                 <p className="text-[11px] text-[#94A3B8]">
-                  Lịch sử bút toán tự động nhận từ Mobile Bridge / Inbound Email và trạng thái gộp nguồn
+                  Các giao dịch đã tự động ghi vào Sổ cái của bạn
                 </p>
               </div>
             </div>
             <span className="font-mono text-[10px] px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/[0.08] text-slate-300">
-              {events.length} bút toán đã đồng bộ
+              {events.length} giao dịch
             </span>
           </div>
 
@@ -396,17 +765,17 @@ export function BankConnectionsPage() {
               <div className="w-12 h-12 rounded-2xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-center">
                 <ArrowLeftRight className="w-5 h-5 text-slate-400" />
               </div>
-              <div className="space-y-1 max-w-md">
+              <div className="space-y-1 max-w-sm">
                 <p className="text-sm font-semibold text-slate-200">
-                  Chưa nhận thông báo biến động số dư nào
+                  Chưa có giao dịch đồng bộ nào
                 </p>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  Sau khi liên kết số tài khoản Vietcombank / SĐT MoMo và cấu hình chuyển tiếp trên điện thoại, mọi giao dịch phát sinh sẽ tự động xuất hiện tại đây và trên Sổ giao dịch.
+                  Hãy thử dán một tin nhắn biến động số dư hoặc tải lên file sao kê ở cột bên trái — giao dịch sẽ xuất hiện ngay tại đây.
                 </p>
               </div>
             </div>
           ) : (
-            <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
+            <div className="space-y-2.5 max-h-[460px] overflow-y-auto pr-1">
               {events.map((ev) => {
                 const isTransfer = ev.entryType === 'TRANSFER';
                 const isIn = ev.transferDirection === 'IN';
@@ -441,26 +810,26 @@ export function BankConnectionsPage() {
                           <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/[0.06] text-slate-200">
                             {ev.providerCode}
                           </span>
-                          <span className="text-xs font-semibold text-slate-100 truncate max-w-[260px]">
+                          <span className="text-xs font-semibold text-slate-100 truncate max-w-[220px]">
                             {ev.description || ev.walletName}
                           </span>
                         </div>
-                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
                           <span className="font-mono text-[10px]">
                             {new Date(ev.createdAt).toLocaleString('vi-VN')}
                           </span>
                           {ev.extractedReferenceCode && (
                             <span className="font-mono text-[10px] text-cyan-300 bg-cyan-500/10 px-1.5 py-0.5 rounded">
-                              Ref: {ev.extractedReferenceCode}
+                              Mã: {ev.extractedReferenceCode}
                             </span>
                           )}
                           <div className="flex items-center gap-1">
                             {sourceChannels.map((ch) => (
                               <span
                                 key={ch}
-                                className="font-mono text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20"
+                                className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20"
                               >
-                                {ch}
+                                {formatChannelBadge(ch)}
                               </span>
                             ))}
                           </div>
@@ -474,6 +843,7 @@ export function BankConnectionsPage() {
                           value={isIn ? ev.amount : -ev.amount}
                           showSign={!isTransfer}
                           hideBalance={hideBalance}
+                          hideSymbol
                           className={`text-sm font-bold ${
                             isTransfer
                               ? 'text-cyan-300'
@@ -485,7 +855,7 @@ export function BankConnectionsPage() {
                         <span className="font-mono text-[10px] text-slate-500">VND</span>
                       </div>
                       <span className="font-mono text-[9px] text-slate-500">
-                        JE #{ev.journalEntryId.slice(0, 8)}
+                        {isTransfer ? 'Chuyển nội bộ' : isIn ? 'Tiền vào' : 'Chi tiêu'}
                       </span>
                     </div>
                   </div>
@@ -536,7 +906,7 @@ export function BankConnectionsPage() {
 
               <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1">
-                  Ví Sổ cái liên kết
+                  Ví lưu giao dịch trên FinLedger
                 </label>
                 <select
                   value={modalWalletId}
@@ -602,6 +972,152 @@ export function BankConnectionsPage() {
   );
 }
 
+function ProviderSelector({
+  value,
+  onChange,
+}: {
+  value: 'AUTO' | 'VCB' | 'MOMO';
+  onChange: (next: 'AUTO' | 'VCB' | 'MOMO') => void;
+}) {
+  const options: Array<{ id: 'AUTO' | 'VCB' | 'MOMO'; label: string }> = [
+    { id: 'AUTO', label: 'Tự nhận diện' },
+    { id: 'VCB', label: 'Vietcombank' },
+    { id: 'MOMO', label: 'Ví MoMo' },
+  ];
+  return (
+    <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#090B10]/90 border border-white/[0.07]">
+      {options.map((opt) => (
+        <button
+          key={opt.id}
+          type="button"
+          onClick={() => onChange(opt.id)}
+          className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+            value === opt.id
+              ? 'bg-white/[0.12] text-white'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          {opt.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ImportSummaryBox({ summary }: { summary: QuickImportSummary }) {
+  const visibleItems = summary.items.slice(0, 30);
+  return (
+    <div className="p-3.5 rounded-xl bg-[#090B10]/85 border border-white/[0.08] space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          {summary.previewOnly ? (
+            <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-medium">
+              Nhận diện {summary.readyCount}/{summary.totalRows} giao dịch
+            </span>
+          ) : (
+            <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-medium">
+              Đã ghi {summary.processedCount} mới
+              {summary.internalTransferCount > 0 ? ` • ${summary.internalTransferCount} chuyển nội bộ` : ''}
+              {summary.duplicateCount > 0 ? ` • ${summary.duplicateCount} bỏ qua trùng` : ''}
+            </span>
+          )}
+          {summary.unparsedCount > 0 && (
+            <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+              {summary.unparsedCount} dòng chưa đọc được
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums">
+          {summary.totalInAmount > 0 && (
+            <span className="text-emerald-400">+{formatVndPlain(summary.totalInAmount)} VND</span>
+          )}
+          {summary.totalOutAmount > 0 && (
+            <span className="text-rose-400">-{formatVndPlain(summary.totalOutAmount)} VND</span>
+          )}
+        </div>
+      </div>
+
+      {summary.autoCreatedSources.length > 0 && (
+        <p className="text-[11px] text-emerald-300">
+          Đã tự động tạo và liên kết ví: {summary.autoCreatedSources.join(', ')}.
+        </p>
+      )}
+
+      <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+        {visibleItems.map((it, idx) => {
+          const isOk =
+            it.status === 'READY' ||
+            it.status === 'PROCESSED' ||
+            it.status === 'INTERNAL_TRANSFER_CREATED' ||
+            it.status === 'INTERNAL_TRANSFER_LINKED';
+          const isDup = it.status === 'MERGED_DUPLICATE';
+          const isIn = it.transferDirection === 'IN';
+
+          return (
+            <div
+              key={idx}
+              className="p-2.5 rounded-lg bg-white/[0.03] border border-white/[0.06] flex items-center justify-between gap-2 text-xs"
+            >
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex items-center gap-1.5">
+                  {it.providerCode && (
+                    <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/[0.08] text-slate-200">
+                      {it.providerCode}
+                    </span>
+                  )}
+                  {it.linkedBankTransfer && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/25">
+                      Chuyển nội bộ
+                    </span>
+                  )}
+                  <span className="text-slate-100 truncate max-w-[260px]">
+                    {it.description || it.rawExcerpt || 'Giao dịch'}
+                  </span>
+                </div>
+                <p
+                  className={`text-[11px] ${
+                    isDup ? 'text-slate-400' : isOk ? 'text-emerald-400/90' : 'text-amber-300'
+                  }`}
+                >
+                  {it.message}
+                  {it.occurredAt ? ` • ${new Date(it.occurredAt).toLocaleDateString('vi-VN')}` : ''}
+                </p>
+              </div>
+
+              {it.amount !== null && (
+                <div className="shrink-0 font-mono tabular-nums text-right">
+                  <span className={isIn ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'}>
+                    {isIn ? '+' : '-'}
+                    {formatVndPlain(it.amount)}
+                  </span>
+                  <span className="text-[10px] text-slate-500 ml-1">VND</span>
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {summary.items.length > 30 && (
+          <p className="text-center text-[11px] text-slate-500 pt-1">
+            Đang hiển thị 30 / {summary.items.length} giao dịch đầu tiên.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function StepItem({ step, text }: { step: number; text: React.ReactNode }) {
+  return (
+    <div className="flex items-start gap-2.5">
+      <span className="w-5 h-5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-mono text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+        {step}
+      </span>
+      <p className="flex-1">{text}</p>
+    </div>
+  );
+}
+
 function SourceTelemetryCard({
   providerCode,
   title,
@@ -653,17 +1169,17 @@ function SourceTelemetryCard({
         <div className="flex items-center gap-2">
           {source ? (
             <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold border ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold border ${
                 isEmerald
                   ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25'
                   : 'bg-pink-500/10 text-pink-300 border-pink-500/25'
               }`}
             >
               <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${dotColor}`} />
-              LIVE SYNC ACTIVE
+              ĐÃ LIÊN KẾT
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono text-zinc-400 bg-white/[0.04] border border-white/[0.08]">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] text-zinc-400 bg-white/[0.04] border border-white/[0.08]">
               CHƯA LIÊN KẾT
             </span>
           )}
@@ -674,11 +1190,12 @@ function SourceTelemetryCard({
         <>
           <div className="grid grid-cols-2 gap-3.5 p-3.5 rounded-xl bg-[#090B10]/75 border border-white/[0.06]">
             <div>
-              <p className="text-[11px] text-slate-400">Số dư Sổ cái (Ledger)</p>
+              <p className="text-[11px] text-slate-400">Số dư trên FinLedger</p>
               <div className="mt-1 flex items-center gap-1.5">
                 <AnimatedCurrency
                   value={source.ledgerBalance}
                   hideBalance={hideBalance}
+                  hideSymbol
                   className="text-lg sm:text-xl font-bold text-[#F8FAFC]"
                 />
                 <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] text-slate-400">
@@ -688,12 +1205,13 @@ function SourceTelemetryCard({
             </div>
 
             <div>
-              <p className="text-[11px] text-slate-400">Ngân hàng / Ví báo (App)</p>
+              <p className="text-[11px] text-slate-400">Số dư ngân hàng báo</p>
               {source.lastReportedBalance !== null ? (
                 <div className="mt-1 flex items-center gap-1.5">
                   <AnimatedCurrency
                     value={source.lastReportedBalance}
                     hideBalance={hideBalance}
+                    hideSymbol
                     className={`text-lg sm:text-xl font-bold ${isEmerald ? 'text-emerald-400' : 'text-pink-400'}`}
                   />
                   <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] text-slate-400">
@@ -701,7 +1219,7 @@ function SourceTelemetryCard({
                   </span>
                 </div>
               ) : (
-                <p className="mt-2 font-mono text-xs text-slate-500">Chưa có biến động</p>
+                <p className="mt-2 text-xs text-slate-500">Chưa có biến động</p>
               )}
             </div>
           </div>
@@ -719,19 +1237,19 @@ function SourceTelemetryCard({
             <div className="flex items-center gap-2">
               {source.reconciliationDelta !== null ? (
                 source.reconciled ? (
-                  <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    RECONCILED: Δ = 0 VND
+                    Khớp số dư (Δ = 0)
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/25">
                     <AlertTriangle className="w-3.5 h-3.5" />
-                    Δ = {formatVndPlain(source.reconciliationDelta)} VND
+                    Chênh lệch Δ = {formatVndPlain(source.reconciliationDelta)} VND
                   </span>
                 )
               ) : (
-                <span className="font-mono text-[10px] px-2.5 py-1 rounded-full bg-white/[0.04] text-slate-400 border border-white/[0.06]">
-                  STANDBY // DELTA PENDING
+                <span className="text-[11px] px-2.5 py-1 rounded-full bg-white/[0.04] text-slate-400 border border-white/[0.06]">
+                  Chưa có biến động
                 </span>
               )}
 
@@ -740,7 +1258,7 @@ function SourceTelemetryCard({
                 onClick={onConfigure}
                 className="px-2.5 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-[11px] font-medium text-slate-200 cursor-pointer"
               >
-                Cấu hình
+                Chỉnh sửa
               </button>
             </div>
           </div>
@@ -748,7 +1266,7 @@ function SourceTelemetryCard({
       ) : (
         <div className="flex items-center justify-between gap-4 p-4 rounded-xl bg-[#090B10]/60 border border-dashed border-white/[0.1]">
           <p className="text-xs text-slate-400">
-            Chưa liên kết {providerCode}. Thêm tài khoản để nhận biến động số dư và đối soát tự động.
+            Chưa liên kết {providerCode}. Thêm tài khoản hoặc dán tin nhắn để tự động tạo ví.
           </p>
           <button
             type="button"

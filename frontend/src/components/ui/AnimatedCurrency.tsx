@@ -4,6 +4,7 @@ import { useMotionValue, useSpring, motion } from 'framer-motion';
 interface AnimatedCurrencyProps {
   value: number;
   hideBalance?: boolean;
+  hideSymbol?: boolean;
   prefix?: string;
   showSign?: boolean; // '+' for positive, '-' for negative
   className?: string;
@@ -13,6 +14,7 @@ interface AnimatedCurrencyProps {
 export function AnimatedCurrency({
   value,
   hideBalance = false,
+  hideSymbol = false,
   prefix = '',
   showSign = false,
   className = '',
@@ -22,9 +24,11 @@ export function AnimatedCurrency({
     return (
       <span className={`inline-flex items-center mono-num font-mono tabular-nums tracking-tight ${className}`}>
         <span>••••••</span>
-        <span className={`text-[0.72em] font-sans font-normal text-zinc-400 ml-1 select-none ${currencySymbolClassName}`}>
-          ₫
-        </span>
+        {!hideSymbol && (
+          <span className={`text-[0.72em] font-sans font-normal text-zinc-400 ml-1 select-none ${currencySymbolClassName}`}>
+            ₫
+          </span>
+        )}
       </span>
     );
   }
@@ -34,6 +38,7 @@ export function AnimatedCurrency({
       value={value}
       prefix={prefix}
       showSign={showSign}
+      hideSymbol={hideSymbol}
       className={className}
       currencySymbolClassName={currencySymbolClassName}
     />
@@ -44,12 +49,14 @@ function AnimatedNumber({
   value,
   prefix,
   showSign,
+  hideSymbol,
   className,
   currencySymbolClassName,
 }: {
   value: number;
   prefix: string;
   showSign: boolean;
+  hideSymbol: boolean;
   className: string;
   currencySymbolClassName: string;
 }) {
@@ -94,12 +101,14 @@ function AnimatedNumber({
       {prefix && <span className="mr-0.5">{prefix}</span>}
       {signText && <span className="mr-0.5">{signText}</span>}
       <span>{formattedAbs}</span>
-      <span
-        className={`text-[0.72em] font-sans font-normal text-zinc-400 ml-1.5 select-none ${currencySymbolClassName}`}
-        aria-hidden="true"
-      >
-        ₫
-      </span>
+      {!hideSymbol && (
+        <span
+          className={`text-[0.72em] font-sans font-normal text-zinc-400 ml-1.5 select-none ${currencySymbolClassName}`}
+          aria-hidden="true"
+        >
+          ₫
+        </span>
+      )}
     </motion.span>
   );
 }

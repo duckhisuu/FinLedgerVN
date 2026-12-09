@@ -8,7 +8,9 @@ import java.util.Locale;
 public enum IngestionChannel {
     MOBILE_NOTIFICATION,
     EMAIL,
-    WEBHOOK;
+    WEBHOOK,
+    QUICK_PASTE,
+    STATEMENT_IMPORT;
 
     public static IngestionChannel fromString(String raw) {
         if (raw == null || raw.isBlank()) {
@@ -22,6 +24,12 @@ public enum IngestionChannel {
         if (norm.equals("EMAIL") || norm.equals("MAIL") || norm.equals("INBOUND_EMAIL")) {
             return EMAIL;
         }
+        if (norm.equals("QUICK_PASTE") || norm.equals("PASTE")) {
+            return QUICK_PASTE;
+        }
+        if (norm.equals("STATEMENT") || norm.equals("STATEMENT_IMPORT") || norm.equals("CSV") || norm.equals("XLSX")) {
+            return STATEMENT_IMPORT;
+        }
         if (norm.equals("WEBHOOK") || norm.equals("API")) {
             return WEBHOOK;
         }
@@ -33,6 +41,8 @@ public enum IngestionChannel {
             case MOBILE_NOTIFICATION -> "MOBILE_PUSH";
             case EMAIL -> "EMAIL";
             case WEBHOOK -> "WEBHOOK";
+            case QUICK_PASTE -> "QUICK_PASTE";
+            case STATEMENT_IMPORT -> "STATEMENT";
         };
     }
 }

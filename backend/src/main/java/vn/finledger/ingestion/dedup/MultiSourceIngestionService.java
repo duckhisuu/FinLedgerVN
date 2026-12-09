@@ -114,6 +114,17 @@ public class MultiSourceIngestionService {
         return executeLockedIngestion(targetMapping, parsed, rawBody);
     }
 
+    /**
+     * Public entry point for authenticated UI flows (Quick Paste & Statement Import)
+     * that have already resolved user ownership and parsed events, preserving Redis spin locks.
+     */
+    public MultiSourceIngestionResult ingestParsedEventForMapping(
+            BankAccountMapping targetMapping,
+            ParsedBalanceEvent parsed,
+            String rawMessage) {
+        return executeLockedIngestion(targetMapping, parsed, rawMessage);
+    }
+
     private MultiSourceIngestionResult executeLockedIngestion(
             BankAccountMapping sourceMapping,
             ParsedBalanceEvent parsed,
