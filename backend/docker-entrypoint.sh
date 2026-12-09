@@ -19,6 +19,7 @@ if [ -z "$SPRING_DATASOURCE_URL" ] && [ -n "$DB_CONN" ]; then
       hostpart="$proto_stripped"
       ;;
   esac
+  hostpart="$(printf '%s' "$hostpart" | sed 's/channel_binding=/channelBinding=/g')"
   export SPRING_DATASOURCE_URL="jdbc:postgresql://${hostpart}"
 fi
 
