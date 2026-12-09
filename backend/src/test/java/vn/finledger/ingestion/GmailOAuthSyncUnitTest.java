@@ -7,6 +7,7 @@ import vn.finledger.ingestion.dedup.MultiSourceIngestionResult;
 import vn.finledger.ingestion.dedup.MultiSourceIngestionService;
 import vn.finledger.ingestion.gmail.*;
 import vn.finledger.ingestion.parsers.IngestionChannel;
+import vn.finledger.ingestion.parsers.MoMoWalletParserPlugin;
 import vn.finledger.ingestion.parsers.ParsedBalanceEvent;
 import vn.finledger.ingestion.parsers.TransferDirection;
 import vn.finledger.ingestion.parsers.VietcombankParserPlugin;
@@ -154,5 +155,64 @@ class GmailOAuthSyncUnitTest {
         verify(apiClient, never()).fetchMessage("fresh_access", "msg-old-already-done");
         verify(processedRepo, times(2)).save(any(GmailProcessedMessage.class));
         verify(connRepo, atLeast(2)).save(conn);
+    }
+
+    @Test
+    @DisplayName("Real bilingual VCB Digibank 'Biên lai chuyển tiền qua tài khoản' HTML email is owned by VCB as OUT and never hijacked by MoMo")
+    void testBilingualVcbReceiptEmailNotMisclassifiedAsMoMo() {
+        String html = """
+                <html><body>
+                  <div>Biên lai chuyển tiền qua tài khoản / Transaction Receipt</div>
+                  <table>
+                    <tr><td>Tài khoản nguồn<br/>Debit Account</td><td>0011001988888</td></tr>
+                    <tr><td>Tài khoản nhận<br/>Credit Account</td><td>0987654321</td></tr>
+                    <tr><td>Người nhận<br/>Beneficiary</td><td>NGUYEN VAN B MOMO</td></tr>
+                    <tr><td>Số tiền<br/>Amount</td><td>60,000 VND</td></tr>
+                    <tr><td>Số tiền phí<br/>Charge Amount</td><td>0 VND</td></tr>
+                    <tr><td>Số lệnh giao dịch<br/>Order Number</td><td>9876543210</td></tr>
+                    <tr><td>Nội dung chuyển tiền<br/>Details of Payment</td><td>MOMO Chuyen tien an trua</td></tr>
+                  </table>
+                </body></html>
+                """;
+
+        String plain = GoogleGmailRestClient.extractPlainTextFromHtml(html);
+        String sender = "VCBDigibank@info.vietcombank.com.vn";
+        String subject = "Biên lai chuyển tiền qua tài khoản";
+
+        MoMoWalletParserPlugin momoPlugin = new MoMoWalletParserPlugin();
+        assertThat(momoPlugin.supports(sender, subject, plain, IngestionChannel.EMAIL)).isFalse();
+        assertThat(momoPlugin.supports(null, subject, plain, IngestionChannel.EMAIL)).isFalse();
+
+        VietcombankParserPlugin vcbPlugin = new VietcombankParserPlugin();
+        assertThat(vcbPlugin.supports(sender, subject, plain, IngestionChannel.EMAIL)).isTrue();
+        Optional<ParsedBalanceEvent> parsedOpt = vcbPlugin.parse(
+                sender,
+                subject,
+                plain,
+                IngestionChannel.EMAIL,
+                Instant.now()
+        );
+        assertThat(parsedOpt).isPresent();
+        ParsedBalanceEvent ev = parsedOpt.get();
+        assertThat(ev.providerCode()).isEqualTo("VCB");
+        assertThat(ev.transferDirection()).isEqualTo(TransferDirection.OUT);
+        assertThat(ev.amount()).isEqualByComparingTo(new BigDecimal("60000"));
+        assertThat(ev.accountIdentifier()).isEqualTo("0011001988888");
+        assertThat(ev.extractedReferenceCode()).isEqualTo("9876543210");
+        assertThat(ev.rawDescription()).isEqualTo("MOMO Chuyen tien an trua");
+    }
+
+    @Test
+    @DisplayName("MoMo promotional marketing email without transactional signals returns empty instead of recording fake transaction")
+    void testMoMoPromoEmailSkipped() {
+        MoMoWalletParserPlugin momoPlugin = new MoMoWalletParserPlugin();
+        Optional<ParsedBalanceEvent> parsed = momoPlugin.parse(
+                "no-reply@momo.vn",
+                "Ưu đãi đặc biệt từ Ví MoMo",
+                "Ưu đãi hoàn tiền 50.000đ cho đơn hàng đầu tiên trong tháng này!",
+                IngestionChannel.EMAIL,
+                Instant.now()
+        );
+        assertThat(parsed).isEmpty();
     }
 }

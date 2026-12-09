@@ -79,8 +79,27 @@ public class MoMoWalletParserPlugin implements FinancialMessageParserPlugin {
                 rawMessage
         );
 
-        // If message explicitly is a VCB balance SMS/push (e.g. SD TK ... MOMO), VCB plugin owns it
-        if (combinedUpper.contains("SD TK ") || combinedUpper.contains("TK VCB") || combinedUpper.contains("MBVCB.")) {
+        if (senderHint != null) {
+            String senderUpper = senderHint.trim().toUpperCase(Locale.ROOT);
+            boolean senderHasMoMo = senderUpper.contains("MOMO") || senderUpper.contains("MSERVICE");
+            boolean senderHasVcb = senderUpper.contains("VIETCOMBANK")
+                    || senderUpper.contains("VCBDIGIBANK")
+                    || "VCB".equals(senderUpper)
+                    || senderUpper.contains("COM.VCB");
+            if (senderHasVcb && !senderHasMoMo) {
+                return false;
+            }
+        }
+
+        // If message clearly belongs to VCB (balance SMS/push or e-receipt), VCB plugin owns it
+        if (combinedUpper.contains("SD TK ")
+                || combinedUpper.contains("TK VCB")
+                || combinedUpper.contains("MBVCB.")
+                || combinedUpper.contains("VCBDIGIBANK")
+                || combinedUpper.contains("BIEN LAI CHUYEN TIEN QUA TAI KHOAN")
+                || combinedUpper.contains("TAI KHOAN TRICH NO")
+                || combinedUpper.contains("TAI KHOAN NGUON")
+                || combinedUpper.contains("DEBIT ACCOUNT")) {
             return false;
         }
 
@@ -158,14 +177,33 @@ public class MoMoWalletParserPlugin implements FinancialMessageParserPlugin {
             }
         }
 
-        // 4. Generic fallback
+        // 4. Generic fallback (require an explicit transactional signal to ignore promo emails)
         if (amount == null) {
             Matcher genMatcher = GENERIC_AMOUNT_PATTERN.matcher(ascii);
             if (!genMatcher.find()) {
                 return Optional.empty();
             }
             String sign = genMatcher.group(1);
-            if ("+".equals(sign) || upper.contains("NHAN ") || upper.contains("NAP TIEN") || upper.contains("HOAN TIEN")) {
+            boolean hasTransactionalSignal = sign != null
+                    || TRANS_ID_PATTERN.matcher(ascii).find()
+                    || BALANCE_PATTERN.matcher(ascii).find()
+                    || upper.contains("THANH CONG")
+                    || upper.contains("BAN VUA")
+                    || upper.contains("DA THANH TOAN")
+                    || upper.contains("DA CHUYEN")
+                    || upper.contains("DA NHAN");
+            if (!hasTransactionalSignal) {
+                return Optional.empty();
+            }
+            if ("+".equals(sign)
+                    || upper.contains("BAN VUA NHAN")
+                    || upper.contains("VUA NHAN ")
+                    || upper.contains("DA NHAN ")
+                    || upper.contains("DUOC NHAN ")
+                    || upper.contains("NHAN DUOC ")
+                    || upper.contains("NHAN TIEN TU")
+                    || upper.contains("NAP TIEN")
+                    || upper.contains("HOAN TIEN")) {
                 direction = TransferDirection.IN;
             } else {
                 direction = TransferDirection.OUT;

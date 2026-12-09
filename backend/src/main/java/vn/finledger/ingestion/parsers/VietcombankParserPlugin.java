@@ -25,7 +25,9 @@ public class VietcombankParserPlugin implements FinancialMessageParserPlugin {
     );
 
     private static final Pattern DEBIT_ACCOUNT_PATTERN = Pattern.compile(
-            "(?:TAI\\s*KHOAN\\s*TRICH\\s*NO|TK\\s*TRICH\\s*NO)\\s*[:.]?\\s*(?:VCB\\s*)?(\\d{6,18})",
+            "(?:TAI\\s*KHOAN\\s*(?:TRICH\\s*NO|NGUON|CHUYEN)|TK\\s*(?:TRICH\\s*NO|NGUON)|DEBIT\\s*ACCOUNT|SOURCE\\s*ACCOUNT)"
+                    + "(?:[\\s/()\\-]{0,6}(?:DEBIT\\s*ACCOUNT|SOURCE\\s*ACCOUNT)\\s*\\)?)?"
+                    + "\\s*[:.]?\\s*(?:VCB\\s*)?(\\d{6,18})",
             Pattern.CASE_INSENSITIVE
     );
 
@@ -35,12 +37,16 @@ public class VietcombankParserPlugin implements FinancialMessageParserPlugin {
     );
 
     private static final Pattern UNSIGNED_TABLE_AMOUNT_PATTERN = Pattern.compile(
-            "(?:so\\s*tien(?:\\s*giao\\s*dich|\\s*chuyen)?|gia\\s*tri)\\s*[:\\-]?\\s*(\\d{1,3}(?:[.,]\\d{3})+|\\d+)\\s*(?:VND|VNĐ|DONG)\\b",
+            "(?:so\\s*tien(?!\\s*phi|\\s*bang\\s*chu)(?:\\s*giao\\s*dich|\\s*chuyen(?:\\s*khoan)?)?|gia\\s*tri|(?<!charge\\s)(?<!fee\\s)amount(?!\\s*in\\s*words))"
+                    + "(?:[\\s/()\\-]{0,6}(?:transaction\\s*amount|amount)\\s*\\)?)?"
+                    + "\\s*[:\\-]?\\s*(\\d{1,3}(?:[.,]\\d{3})+|\\d+)\\s*(?:VND|DONG|D)\\b",
             Pattern.CASE_INSENSITIVE
     );
 
     private static final Pattern EMAIL_TRANS_REF_PATTERN = Pattern.compile(
-            "(?:ma\\s*giao\\s*dich|so\\s*tham\\s*chieu)\\s*[:\\-]?\\s*([A-Za-z0-9._-]{4,32})",
+            "(?:ma\\s*giao\\s*dich|so\\s*tham\\s*chieu|so\\s*lenh\\s*giao\\s*dich|order\\s*number|transaction\\s*(?:id|ref(?:erence)?|no))"
+                    + "(?:[\\s/()\\-]{0,6}(?:order\\s*number|transaction\\s*(?:id|ref(?:erence)?|no)|ref(?:erence)?\\s*no)\\s*\\)?)?"
+                    + "\\s*[:\\-#]?\\s*([A-Za-z0-9._-]{4,32})",
             Pattern.CASE_INSENSITIVE
     );
 
@@ -75,7 +81,9 @@ public class VietcombankParserPlugin implements FinancialMessageParserPlugin {
     );
 
     private static final Pattern NO_REF_DESC_PATTERN = Pattern.compile(
-            "(?:Noi\\s*dung(?:\\s*chuyen\\s*tien)?|Mo\\s*ta|Chi\\s*tiet)\\s*[:\\-]\\s*(.+)$",
+            "(?:Noi\\s*dung(?:\\s*(?:chuyen\\s*tien|giao\\s*dich))?|Mo\\s*ta|Chi\\s*tiet|Details\\s*of\\s*Payment)"
+                    + "(?:[\\s/()\\-]{0,6}(?:Details\\s*of\\s*Payment|Details|Remarks|Content|Description)\\s*\\)?)?"
+                    + "(?:\\s*[:\\-]\\s*|\\s+)([^\\r\\n]+)",
             Pattern.CASE_INSENSITIVE
     );
 
@@ -89,6 +97,18 @@ public class VietcombankParserPlugin implements FinancialMessageParserPlugin {
         if (rawMessage == null || rawMessage.isBlank()) {
             return false;
         }
+        if (senderHint != null) {
+            String senderUpper = senderHint.trim().toUpperCase(Locale.ROOT);
+            boolean senderHasMoMo = senderUpper.contains("MOMO") || senderUpper.contains("MSERVICE");
+            boolean senderHasVcb = senderUpper.contains("VCB") || senderUpper.contains("VIETCOMBANK");
+            if (senderHasMoMo && !senderHasVcb) {
+                return false;
+            }
+            if ((senderUpper.contains("VIETCOMBANK") || senderUpper.contains("VCBDIGIBANK")) && !senderHasMoMo) {
+                return true;
+            }
+        }
+
         String combinedAscii = VietnameseBankParsingSupport.normalizeUpper(
                 (senderHint != null ? senderHint + " " : "") +
                 (subject != null ? subject + " " : "") +
@@ -96,10 +116,14 @@ public class VietcombankParserPlugin implements FinancialMessageParserPlugin {
         );
 
         boolean hasVcbPattern = ACCOUNT_PATTERN.matcher(combinedAscii).find()
+                || DEBIT_ACCOUNT_PATTERN.matcher(combinedAscii).find()
                 || combinedAscii.contains("MBVCB.")
                 || combinedAscii.contains("VCBDIGIBANK")
                 || combinedAscii.contains("TK VCB")
-                || combinedAscii.contains("SD TK ");
+                || combinedAscii.contains("SD TK ")
+                || combinedAscii.contains("BIEN LAI CHUYEN TIEN QUA TAI KHOAN")
+                || combinedAscii.contains("TAI KHOAN TRICH NO")
+                || combinedAscii.contains("TAI KHOAN NGUON");
 
         if (hasVcbPattern) {
             return true;
@@ -161,8 +185,12 @@ public class VietcombankParserPlugin implements FinancialMessageParserPlugin {
                 }
                 boolean hasDebitContext = DEBIT_ACCOUNT_PATTERN.matcher(ascii).find()
                         || upper.contains("CHUYEN KHOAN")
+                        || upper.contains("CHUYEN TIEN")
+                        || upper.contains("BIEN LAI CHUYEN")
                         || upper.contains("THANH TOAN")
-                        || upper.contains("TRICH NO");
+                        || upper.contains("TRICH NO")
+                        || upper.contains("TAI KHOAN NGUON")
+                        || upper.contains("DEBIT ACCOUNT");
                 boolean hasCreditOnlyContext = !hasDebitContext
                         && (CREDIT_ACCOUNT_PATTERN.matcher(ascii).find() || upper.contains("NHAN TIEN"));
                 direction = hasCreditOnlyContext ? TransferDirection.IN : TransferDirection.OUT;

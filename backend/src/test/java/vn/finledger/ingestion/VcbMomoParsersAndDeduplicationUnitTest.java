@@ -480,4 +480,45 @@ class VcbMomoParsersAndDeduplicationUnitTest {
         assertThat(sourcesRes.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(sourcesRes.getBody()).hasSize(1);
     }
+
+    @Test
+    @DisplayName("Bilingual VCB Digibank email receipt with 'Người nhận' and 'MOMO' is rejected by MoMo plugin and parsed by VCB plugin as OUT")
+    void testBilingualVcbReceiptRejectedByMoMoAndParsedByVcb() {
+        String bilingualVcbText = """
+                Biên lai chuyển tiền qua tài khoản
+                Tài khoản nguồn / Debit Account: 0011001988888
+                Người nhận: VI MOMO / NGUYEN VAN B
+                Số tiền / Amount: 40,000 VND
+                Số tiền phí / Charge Amount: 0 VND
+                Số lệnh giao dịch / Order Number: VCB2612098811
+                Nội dung chuyển tiền / Details of Payment: Chuyen tien MOMO an sang
+                """;
+
+        assertThat(momoPlugin.supports("VCBDigibank@info.vietcombank.com.vn", "Bien lai chuyen tien", bilingualVcbText, IngestionChannel.EMAIL)).isFalse();
+        assertThat(momoPlugin.supports(null, null, bilingualVcbText, IngestionChannel.EMAIL)).isFalse();
+
+        assertThat(vcbPlugin.supports("VCBDigibank@info.vietcombank.com.vn", "Bien lai chuyen tien", bilingualVcbText, IngestionChannel.EMAIL)).isTrue();
+        ParsedBalanceEvent ev = vcbPlugin.parse(
+                "VCBDigibank@info.vietcombank.com.vn",
+                "Bien lai chuyen tien",
+                bilingualVcbText,
+                IngestionChannel.EMAIL,
+                Instant.now()
+        ).orElseThrow();
+        assertThat(ev.providerCode()).isEqualTo("VCB");
+        assertThat(ev.transferDirection()).isEqualTo(TransferDirection.OUT);
+        assertThat(ev.amount()).isEqualByComparingTo("40000.0000");
+        assertThat(ev.accountIdentifier()).isEqualTo("0011001988888");
+        assertThat(ev.extractedReferenceCode()).isEqualTo("VCB2612098811");
+        assertThat(ev.rawDescription()).isEqualTo("Chuyen tien MOMO an sang");
+
+        // Also ensure MoMo promo email without transaction signal is ignored
+        assertThat(momoPlugin.parse(
+                "no-reply@momo.vn",
+                "Ưu đãi MoMo",
+                "Ưu đãi hoàn tiền 50.000đ cho đơn hàng đầu tiên",
+                IngestionChannel.EMAIL,
+                Instant.now()
+        )).isEmpty();
+    }
 }
