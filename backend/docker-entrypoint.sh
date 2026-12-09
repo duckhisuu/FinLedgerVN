@@ -1,8 +1,9 @@
 #!/bin/sh
 set -e
 
-if [ -z "$SPRING_DATASOURCE_URL" ] && [ -n "$DATABASE_URL" ]; then
-  proto_stripped="${DATABASE_URL#*://}"
+DB_CONN="${DATABASE_URL:-$POSTGRES_URL}"
+if [ -z "$SPRING_DATASOURCE_URL" ] && [ -n "$DB_CONN" ]; then
+  proto_stripped="${DB_CONN#*://}"
   case "$proto_stripped" in
     *@*)
       creds="${proto_stripped%%@*}"
@@ -21,8 +22,9 @@ if [ -z "$SPRING_DATASOURCE_URL" ] && [ -n "$DATABASE_URL" ]; then
   export SPRING_DATASOURCE_URL="jdbc:postgresql://${hostpart}"
 fi
 
-if [ -z "$SPRING_DATA_REDIS_URL" ] && [ -n "$REDIS_URL" ]; then
-  export SPRING_DATA_REDIS_URL="$REDIS_URL"
+REDIS_CONN="${REDIS_URL:-${KV_URL:-$UPSTASH_REDIS_URL}}"
+if [ -z "$SPRING_DATA_REDIS_URL" ] && [ -n "$REDIS_CONN" ]; then
+  export SPRING_DATA_REDIS_URL="$REDIS_CONN"
 fi
 
-exec java ${JAVA_OPTS:-"-Xmx512m -Xms256m"} -jar /app/app.jar
+exec java ${JAVA_OPTS:-"-Xmx256m -Xms128m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC"} -jar /app/app.jar

@@ -28,6 +28,9 @@ public class PaddleOcrRestClient implements OcrVisionClient {
     public PaddleOcrRestClient(
             @Value("${ocr.worker.url:http://localhost:8081}") String ocrWorkerUrl) {
         String normalizedUrl = ocrWorkerUrl != null ? ocrWorkerUrl.trim().replaceAll("/+$", "") : "http://localhost:8081";
+        if (!normalizedUrl.startsWith("http://") && !normalizedUrl.startsWith("https://")) {
+            normalizedUrl = "https://" + normalizedUrl;
+        }
         this.ocrWorkerUrl = normalizedUrl;
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofSeconds(10));

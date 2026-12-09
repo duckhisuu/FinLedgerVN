@@ -46,7 +46,7 @@ class VieSvtrRecognizer:
 
     def __init__(self, model_path: str):
         opts = ort.SessionOptions()
-        opts.intra_op_num_threads = 2
+        opts.intra_op_num_threads = max(1, int(os.environ.get("ORT_NUM_THREADS", "2")))
         opts.inter_op_num_threads = 1
         self.sess = ort.InferenceSession(
             model_path,
